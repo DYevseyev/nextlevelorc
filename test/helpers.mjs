@@ -180,6 +180,9 @@ export function makeSandbox() {
     NEXTLEVEL_NO_UPDATE: '1', // never update this checkout; test/update.test.mjs updates a clone of its own
     NEXTLEVEL_KILL_GRACE_MIN: '0',
     NTFY_TOPIC: '',
+    // The hub sends the daily report in one hour of the day, by the PC's clock (`hub.reportHour`). A suite running in
+    // that hour got a phone message more than its tests counted, so the test projects' hour is always twelve from now.
+    NEXTLEVEL_REPORT_HOUR: String((new Date().getHours() + 12) % 24),
   };
   // Run the tool: `nextlevel ...` in `cwd`.
   const nextlevel = (args, { cwd = tmp, timeout = 120_000, extraEnv = {}, input } = {}) => {
