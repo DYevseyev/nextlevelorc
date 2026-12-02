@@ -2560,7 +2560,11 @@ function seenLook() {
   if (!k.key || !verify(rec, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok) return { map, strict: true };
   const note = readJson(awayFile(ROOT, AGENTS_HOME));
   const away = Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0;
-  if (note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === away + 1) return { map, strict: false };
+  // (as the hub's awayNote: while an update is still on its way to another version the note waits, and a command keeps
+  // to the hub's numbers, or the running hub would set aside what it wrote)
+  const hold = updateHoldFor(ROOT);
+  const waits = hold && hold.to !== runningVersion(TOOL_ROOT);
+  if (!waits && note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === away + 1) return { map, strict: false };
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) map.set(name, n);
   return { map, strict: false };
 }
@@ -8251,7 +8255,8 @@ function cmdStartHubWindow(say = console.log) {
 function sendDailyReport(opts = {}) {
   const link = fileLinker();
   const phone = (text) => phoneText(forThePhone(text, ROOT), { link }); // (redacted first, FR-017)
-  return dailyReport({ root: ROOT, stateDir: DIR, name: NAME, paths: CFG.config.paths, server: CFG.config.notifications.server, phone, ...opts });
+  // (the cards through the stores' check: a notes.json or handoff.json written by hand never reaches the phone)
+  return dailyReport({ root: ROOT, stateDir: DIR, name: NAME, paths: CFG.config.paths, server: CFG.config.notifications.server, phone, cards: cards(), ...opts });
 }
 async function cmdDailyReport(argv) {
   const a = commandArgs('daily-report', argv);

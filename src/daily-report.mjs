@@ -17,8 +17,10 @@ const STALL_HOURS = 12;
 // `stateDir` is the hub's state folder (.nextlevel/).
 // `phone(text)`: the text as it goes to the phone (the hub's links for .md file names, FR-004 #5); notify() redacts it
 // like a report (FR-017).
-export async function dailyReport({ root, stateDir, name, paths, server, hours = 24, send = true, quiet = false, phone = (t) => t }) {
-  const store = cardStore({ root, stateDir, files: { notes: paths.notes || 'docs/OWNER_NOTES.md', handoff: paths.handoff } });
+// `cards`: the hub's own card store, read through its check of the signed stores (FR-017 part 2B, 2B-1b3); without it the
+// files are read as they are.
+export async function dailyReport({ root, stateDir, name, paths, server, hours = 24, send = true, quiet = false, phone = (t) => t, cards = null }) {
+  const store = cards || cardStore({ root, stateDir, files: { notes: paths.notes || 'docs/OWNER_NOTES.md', handoff: paths.handoff } });
   const s = getState({ root, statusFile: paths.status, handoffFile: paths.handoff, handoff: () => store.handoff.list(), hours });
   let unseen = 0;
   try {

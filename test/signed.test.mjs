@@ -746,6 +746,14 @@ test("the cards' stores with the hub stopped: a command never builds on a store 
     const now = readJsonFile(file);
     assert.ok(verify(now, { key, purpose: 'state', name }).ok);
     assert.ok(!now.items.some((n) => n.text === 'planted'), 'the planted note was never signed');
+    // (review) the daily report reads the cards through the same check: a hand-written store's notes aren't counted
+    const four = fs.readFileSync(file, 'utf8');
+    const more = Array.from({ length: 7 }, (_, i) => ({ ...body.items[0], id: `N${20 + i}`, text: `planted ${i}` }));
+    fs.writeFileSync(file, JSON.stringify({ ...body, items: [...body.items, ...more] }));
+    const report = p.hub(['daily-report', '--no-send']);
+    assert.equal(report.code, 0, report.out + report.err);
+    assert.match(report.out, /Your notes: 2 not seen by the orchestrator yet/, "the hub's last good copy, not the 10 of the hand-written file");
+    fs.writeFileSync(file, four);
     // deleted: a command's next write still counts on from the hub's number, so the hub takes it
     fs.rmSync(file);
     assert.equal(p.hub(['note', 'add', 'five']).code, 0);
