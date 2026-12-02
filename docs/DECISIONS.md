@@ -2238,3 +2238,13 @@ One entry each: date, decision, why, alternatives.
   Readers outside the hub check no number: they change nothing, and giving them the memory would mean a second writer
   for it. Alternative: keep the number inside the guard's folder only and leave the files unsigned with a hash (a
   command's write, coming in 2B-1b3, could then never be told from a worker's).
+- 2026-12-02 — **The stores' migration is a signed note from the owner's process, taken by the hub** (FR-017 part 2B).
+  After a Go back the older version writes `rounds.json` and `closed.json` without a good signature, and nothing in the
+  project can tell that from a worker's hand. So the version that signs leaves, before the project moves to one that
+  doesn't, a note in the guard's folder signed with the project's key and numbered from the hub's memory; the hub that
+  finds it takes the stores as they are once. The steps of an update after "prepare" run the target version's code, so
+  an older version can't be asked to do anything at the switch: the note is written at prepare (and by `nextlevel
+  channel`), which the newer version always runs, and waits while an update is on its way to another version.
+  Alternatives: reset the hub's memory in the updater's switch step (runs the older version's code on a Go back, and the
+  channel command switches without the updater); tell from `hub.json` or the run registry that an older version ran
+  (unsigned, one in the project: a worker could write "an older version ran" and have its stores taken).

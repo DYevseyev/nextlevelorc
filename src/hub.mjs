@@ -129,7 +129,7 @@ import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
-import { markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify } from './lib/sign.mjs';
+import { awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
 import { UNDO_MS, acceptState, acceptWords, awaitsOwner, cardStore, eventsOf, firstLine, noteGroups, unreadAnswer } from './lib/cards.mjs';
@@ -2494,10 +2494,15 @@ const bodyOf = (obj) => {
 let seenMem = null; // Map store name -> the highest seq the hub took
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
+let seenAway = 0; // how many of the owner's notes "an older version ran here" the hub has taken (stores-away.json)
 function seenSeqs() {
-  if (seenMem) return seenMem;
+  if (seenMem) {
+    awayNote();
+    return seenMem;
+  }
   seenMem = new Map();
   seenStrict = false;
+  seenAway = 0;
   const k = signingKey();
   const f = seenFile(ROOT, AGENTS_HOME);
   let rec = null;
@@ -2515,7 +2520,40 @@ function seenSeqs() {
     return seenMem;
   }
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) seenMem.set(name, n);
+  if (Number.isSafeInteger(rec.away) && rec.away > 0) seenAway = rec.away;
+  awayNote();
   return seenMem;
+}
+const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
+// The migration (the design's "Going forward again"): before the owner's update or channel change moved this project to
+// a version that doesn't sign the stores, it left a signed note in the guard's folder (markAway in lib/sign.mjs). That
+// version wrote the stores without a good signature, so the hub that finds the note forgets its numbers and takes each
+// store as it is, once, as at the first update. The note's number must be one above the hub's count (a copy of an old
+// note is set aside), and while an update is still on its way to another version the note waits (the hub that runs
+// before a Go back's switch must not use it up).
+function awayNote() {
+  const f = awayFile(ROOT, AGENTS_HOME);
+  if (seenStrict || !fs.existsSync(f)) return;
+  const hold = updateHoldFor(ROOT);
+  if (hold && hold.to !== runningVersion(TOOL_ROOT)) return;
+  const k = signingKey();
+  if (!k.key) return;
+  const note = readJson(f);
+  const v = note === null ? { ok: false, why: "it isn't JSON" } : verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' });
+  if (!v.ok || note.n !== seenAway + 1) {
+    untraced({ file: f, kind: 'seen', why: v.ok ? `it is a copy of an older one: its number ${note.n} isn't ${seenAway + 1}, the next the hub takes` : v.why, what: "a note that an older nextlevel ran here (stores-away.json): the hub's stores aren't taken as they are for it" });
+    return;
+  }
+  seenAway = note.n;
+  seenMem.clear();
+  adoptedSaid.clear();
+  try {
+    writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
+    fs.rmSync(f, { force: true });
+  } catch (err) {
+    log(`couldn't keep the hub's memory of its stores: ${err.message}`);
+  }
+  log(`this project ran on nextlevel ${/^[\w.@-]{1,80}$/.test(String(note.to)) ? note.to : 'an older version'}, which doesn't sign the hub's stores (the owner's update or channel change said so): each is taken as it is, once, and signed again`);
 }
 // The hub's last good copy of a store, in the guard's folder: signed too (purpose `guard`) with the store's number, so
 // one written there by hand, or an older one put back, is never what the hub puts back. -> its content, or null
@@ -2537,7 +2575,7 @@ function takeStore(file, seq, body) {
     // (0: the hub saw that there is none yet, so a copy from before the owner's new key isn't one to put back)
     if (seq > 0) writeJson(storeCopyFile(ROOT, AGENTS_HOME, file), sign(bodyOf(body), { key: k.key, purpose: 'guard', name: copyName(file), by: 'hub', at: clockIso(), seq }));
     else fs.rmSync(storeCopyFile(ROOT, AGENTS_HOME, file), { force: true });
-    writeJson(seenFile(ROOT, AGENTS_HOME), sign({ seqs: Object.fromEntries(seenMem) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() }));
+    writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
     if (!storesStarted(ROOT, AGENTS_HOME)) markStores(ROOT, AGENTS_HOME);
   } catch (err) {
     log(`couldn't keep the hub's memory of ${rel(file)}: ${err.message}`);

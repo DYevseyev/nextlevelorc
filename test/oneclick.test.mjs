@@ -284,6 +284,10 @@ test('a failing step pauses the update and says so; Update without the backup go
     assert.equal((await client({ port: newPort, token }).get('/api/state')).status, 403, "the old page's key is no good on it");
     // (GitHub takes the backup again: going back makes its backup too, and it goes through now)
     fs.rmSync(refuse);
+    // (the version it goes back to plays one that doesn't sign the hub's stores: the update leaves the owner's signed note
+    // of it for the project, FR-017 part 2B's migration)
+    const olderSign = path.join(t.p.env.HOME, '.nextlevel', 'versions', 'v0.1.0', 'src', 'lib', 'sign.mjs');
+    fs.writeFileSync(olderSign, read(olderSign).replace(/^export const STORES_SIGNED = \d+;/m, 'export const STORES_SIGNED = 0 + 0;'));
     const back = await client({ port: newPort, token: newToken }).post('/api/update', { action: 'back' });
     assert.equal(back.status, 200, JSON.stringify(back.json));
     await waitUntil('gone back', () => t.current()?.status.phase === 'done' && t.versions().release === 'v0.1.0', 300_000).catch((err) => {
@@ -292,6 +296,7 @@ test('a failing step pauses the update and says so; Update without the backup go
     assert.equal(read(roleDoc).replace(/\r\n/g, '\n'), FIXTURE('ORCHESTRATOR-FR012.md').replace(/\r\n/g, '\n'), 'the role doc the update committed is put back');
     assert.equal(t.versions().wentBackFrom, 'v0.2.0');
     assert.equal(t.hub().version, 'v0.1.0');
+    assert.match(read(path.join(t.p.env.HOME, '.nextlevel', 'update', t.current().id, 'update.log')), /noted that v0\.1\.0 doesn't sign the hub's stores/);
   } finally {
     await t.cleanup();
   }

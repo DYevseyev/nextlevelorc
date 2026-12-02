@@ -45,6 +45,8 @@ import { TOOL_ROOT } from './lib/project.mjs';
 import { judgeTags, newerReleases, readSeen } from './lib/releases.mjs';
 import { checkReleases, fetchTool } from './lib/update.mjs';
 import { runsVersion } from './lib/runreg.mjs';
+import { STORES_SIGNED, markAway, storesLevelOf } from './lib/sign.mjs';
+import { agentsHome } from './lib/ancestry.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { runningScan } from './lib/securityscan.mjs';
 import { runningRun } from './tester.mjs';
@@ -509,6 +511,19 @@ async function prepare(id, p) {
     for (const root of p.projects) {
       const why = formatProblem(stateDirOf(root), { format: known });
       if (why) return { text: `${projectName(root)}: ${why}. Nothing was changed` };
+    }
+  }
+  // A version that signs less of the hub's stores than this one (a Go back, an older candidate) writes them unsigned:
+  // each project gets the owner's signed note of it, which the hub of a version that signs them takes when it runs
+  // there again (markAway; FR-017 part 2B, the migration)
+  if (storesLevelOf(versionPath(p.to)) < STORES_SIGNED) {
+    for (const root of p.projects) {
+      try {
+        const r = markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: p.to });
+        log(id, `${projectName(root)}: ${r.written ? `noted that ${p.to} doesn't sign the hub's stores` : `no note for the stores (${r.skipped})`}`);
+      } catch (err) {
+        log(id, `${projectName(root)}: couldn't note that ${p.to} doesn't sign the hub's stores (${err.message})`);
+      }
     }
   }
   // The doctor as it is now, per project, to tell afterwards a row the update broke
