@@ -1151,8 +1151,8 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   that looks for it can sign. The agents' own Windows account (layer 2) closes that. Until then the signature stops a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
-- **Only requests and two stores are signed.** `rounds.json` and `closed.json` are (2B-1b2, below); the cards, settings,
-  job records and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
+- **Only requests and four stores are signed.** `rounds.json`, `closed.json` (2B-1b2) and the cards, `notes.json` and
+  `handoff.json` (2B-1b3), are (below); settings, job records and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
   `ui-open.json`, the stop requests and scan and tester requests.
 - **Requests from before the update** are unsigned, so they are set aside on the card: ask again for what you want.
 - **A lost key stops requests.** If `~/.nextlevel/keys/<project>.key` goes, or is changed, the hub acts on no request
@@ -1160,8 +1160,9 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   aside what was waiting.
 - **An older version** ignores the signature: going back to one acts on unsigned requests again.
 
-## Signed stores (FR-017 part 2B, 2B-1b2)
-`.nextlevel/rounds.json` and `.nextlevel/closed.json` are signed by the hub with a number that rises; the hub remembers
+## Signed stores (FR-017 part 2B, 2B-1b2 and 2B-1b3)
+`.nextlevel/rounds.json` and `.nextlevel/closed.json` are signed by the hub, and the cards (`.nextlevel/notes.json`,
+`.nextlevel/handoff.json`) by whoever writes them (the hub, the dashboard, a command), with a number that rises; the hub remembers
 the highest it took and keeps the last good content in the guard's folder. One written another way, an older copy put
 back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card, and the last good one written back.
 - **A worker running as you can read the key**, as for requests: it can sign a store with a higher number. Layer 2
@@ -1184,7 +1185,14 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
 - **An update you stopped before it changed anything** (Stop waiting on a Go back) leaves that note: the running hub
   takes its own stores as they are once more. Between the click and that moment a store written by hand would be taken
   with them.
-- **The commands, the daily report and the doctor don't check the number.** They take a signed store, else the hub's
+- **While the hub is stopped, what a command wrote after the hub's last look can be lost to a hand-written store.** The
+  hub's last good copy is as old as its last look. A command that finds the cards' store written by hand builds on that
+  copy, so notes or replies made by commands since then are gone with the forged file (it never signs the forgery). An
+  older copy that still carries a good signature and a number the hub hasn't passed is taken: with the hub stopped,
+  nothing remembers the numbers in between.
+- **The Markdown files are not signed.** `docs/OWNER_NOTES.md` and the handoff file are written from the cards; a line
+  typed into them is still read back, as an unconfirmed note or a tick that waits for the owner (2B-1a2).
+- **The commands, the daily report and the doctor don't check the number** of `rounds.json` and `closed.json`. They take a signed store, else the hub's
   last good copy (the report and `project.plans`: the file through its shape check), so between a change and the hub's
   next look they can show a put-back older copy. The hub never acts on one.
 - **The hub's memory deleted** (`seen.json` in the guard's folder) is said on the card, and until its restart with a

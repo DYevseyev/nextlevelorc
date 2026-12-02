@@ -151,7 +151,7 @@ import { READ_TOKEN, githubFailure } from './lib/github.mjs';
 import { pushBlockEnv } from './lib/pushblock.mjs';
 import { PER_HOUR, REASONS, REASON_ORDER, ROUND_LIMIT_MIN, addTrigger, autopilotOn, decide, freshState, isReason, ms as isoMs, noteReal, oneLine, roundEnded, roundStarted, roundsProblem, takeWake, waitView, wakeId, wakeKey } from './lib/rounds.mjs';
 import { clockIso, clockNow } from './lib/clock.mjs';
-import { readJsonFile, updateJsonFile } from './lib/filelock.mjs';
+import { readJsonFile, updateJsonFile, withFileLock } from './lib/filelock.mjs';
 import { appendLedger, dayLines, ledgerDir, oldestDay, perDay, ranges, readLedger, runRecord, sumUsage, taskTokensText, tokensOf, tokensWords, usageLines, within } from './lib/usage.mjs';
 import { NEEDS, lacks, needsText, needsWords, specNeeds, workersThatCan } from './lib/needs.mjs';
 import { KEY_LIMIT, KEY_PROMPT, NO_GH_CONFIG, NO_PUSH, SLOT_PUSH_BLOCK, runKey, workerEnv as sharedWorkerEnv, workerRun } from './lib/workerspec.mjs';
@@ -298,7 +298,15 @@ const teamLine = () => `orchestrator ${describeProfile(CFG.orchestrator)}, worke
 
 const num = (v, d) => (v !== undefined && String(v).trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 // The owner's notes and the team's handoff items (lib/cards.mjs): kept in the state folder, the Markdown written from them
-const cards = () => cardStore({ root: ROOT, stateDir: DIR, files: { notes: CFG.config.paths.notes, handoff: CFG.config.paths.handoff }, onLock: lockLog(path.join(DIR, 'cards')) });
+// (signed, 2B-1b3: read and written through the stores' check, under the cards' own lock)
+const cards = () =>
+  cardStore({
+    root: ROOT,
+    stateDir: DIR,
+    files: { notes: CFG.config.paths.notes, handoff: CFG.config.paths.handoff },
+    onLock: lockLog(path.join(DIR, 'cards')),
+    signed: { read: (file, { locked = false } = {}) => readStore(file, { lock: path.join(DIR, 'cards'), locked }), write: (file, data) => writeStore(file, data, { checked: true }) },
+  });
 const runState = () => getState({ root: ROOT, statusFile: CFG.config.paths.status, handoffFile: CFG.config.paths.handoff, handoff: () => cards().handoff.list() });
 const ACTIVE = new Set(['queued', 'running', 'verifying']);
 const FINAL = new Set(['done', 'failed', 'timeout', 'blocked', 'no-changes', 'lost', 'error', 'passed', 'stopped']);
@@ -2485,7 +2493,16 @@ async function finishTask(id, reason = '', extra = {}) {
 // put back. A store the hub has no number for yet (written before stores were signed, or before the owner's new key) is
 // taken as it is, once, and signed. Layer 1: a worker that reads the key from the owner's profile can still sign.
 const storeName = (file) => stateName(path.relative(DIR, file));
-const storeWords = (file) => (file === ROUNDSFILE ? "autopilot's record of what may start a round (rounds.json)" : file === CLOSEDFILE ? 'the list of closed tasks (closed.json)' : `the hub's ${path.basename(file)}`);
+const storeWords = (file) =>
+  file === ROUNDSFILE
+    ? "autopilot's record of what may start a round (rounds.json)"
+    : file === CLOSEDFILE
+      ? 'the list of closed tasks (closed.json)'
+      : file === path.join(DIR, 'notes.json')
+        ? "the owner's notes (notes.json)"
+        : file === path.join(DIR, 'handoff.json')
+          ? 'the handoff cards (handoff.json)'
+          : `the hub's ${path.basename(file)}`;
 const bodyOf = (obj) => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
   const { sig, ...rest } = obj;
@@ -2522,7 +2539,30 @@ function seenSeqs() {
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) seenMem.set(name, n);
   if (Number.isSafeInteger(rec.away) && rec.away > 0) seenAway = rec.away;
   awayNote();
-  return seenMem;
+  return seenMem || seenSeqs(); // (awayNote's look at the key may have dropped the memory: read again)
+}
+// What the hub's memory says, for a process that isn't the hub (a command, the dashboard alone): read each time, never
+// written. { map, strict }: strict when it can't be trusted (then only a signed store counts). The owner's waiting note
+// that an older version ran here counts as it will for the hub: nothing remembered yet, each store as it is.
+function seenLook() {
+  if (SIGNER === 'hub') {
+    const map = seenSeqs();
+    return { map, strict: seenStrict };
+  }
+  const k = signingKey();
+  const map = new Map();
+  let rec = null;
+  try {
+    rec = JSON.parse(fs.readFileSync(seenFile(ROOT, AGENTS_HOME), 'utf8'));
+  } catch (err) {
+    return { map, strict: !(err.code === 'ENOENT' && !storesStarted(ROOT, AGENTS_HOME)) };
+  }
+  if (!k.key || !verify(rec, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok) return { map, strict: true };
+  const note = readJson(awayFile(ROOT, AGENTS_HOME));
+  const away = Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0;
+  if (note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === away + 1) return { map, strict: false };
+  for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) map.set(name, n);
+  return { map, strict: false };
 }
 const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
 // The migration (the design's "Going forward again"): before the owner's update or channel change moved this project to
@@ -2590,39 +2630,48 @@ function writeStore(file, body, { checked = false } = {}) {
   const k = signingKey();
   if (!k.key) return writeJson(file, bodyOf(body));
   const name = storeName(file);
-  const entry = SIGNER === 'hub' ? seenSeqs().get(name) : undefined;
+  const hub = SIGNER === 'hub';
+  // (a command's or the dashboard's write counts on from the hub's memory too: a store deleted under it must not come
+  // back with a number below what the hub took, which the hub would set aside)
+  const entry = seenLook().map.get(name);
   let last = entry || 0;
   const now = readJson(file);
   const v = now ? verify(now, { key: k.key, purpose: 'state', name }) : { ok: false, why: fs.existsSync(file) ? "it isn't JSON" : 'it is gone' };
   if (v.ok && Number.isSafeInteger(v.seq)) last = Math.max(last, v.seq);
   // (what the hub is about to write over isn't what it took: changed or deleted since it read it. Said like any other,
   // and the hub's own content goes on)
-  if (entry !== undefined && !checked && !(v.ok && v.seq >= entry) && !(entry === 0 && now === null && !fs.existsSync(file))) {
+  if (hub && entry !== undefined && !checked && !(v.ok && v.seq >= entry) && !(entry === 0 && now === null && !fs.existsSync(file))) {
     untraced({ file, kind: 'store', why: v.ok ? `it is an older copy: its number ${v.seq} is below ${entry}, the last the hub took` : v.why, what: `${storeWords(file)}; the hub's own is written over it` });
   }
   const seq = last + 1;
   writeJson(file, sign(bodyOf(body), { key: k.key, purpose: 'state', name, by: signerNow(), at: clockIso(), seq }));
-  if (SIGNER === 'hub') takeStore(file, seq, bodyOf(body));
+  if (hub) takeStore(file, seq, bodyOf(body));
 }
 // Read a store: its content without the signature, or null (none, or no JSON). The hub checks it against its memory and
-// puts the last good one back; another process (a command, the dashboard alone) takes a signed one, else the hub's last
-// good copy, and changes nothing.
-function readStore(file) {
+// puts the last good one back; another process (a command, the dashboard alone) takes one that is signed and not below
+// the hub's memory, else the hub's last good copy, and changes nothing: what it then writes is built on that, never on
+// a store written another way (2B-1b3: or its signature would make a hand-written store the owner's).
+// `lock`: the lock the store's writers hold (the cards'); `locked`: the caller holds it. What the hub sets aside, puts
+// back or takes as it is in a store with a lock happens under it, so a command's change in between is never lost.
+function readStore(file, { lock = '', locked = false } = {}) {
   const raw = readJson(file);
   const k = signingKey();
   if (!k.key) return bodyOf(raw); // (no key: as before stores were signed; Home says the key's problem)
   const name = storeName(file);
   const hub = SIGNER === 'hub';
-  const entry = hub ? seenSeqs().get(name) : undefined;
+  const look = seenLook();
+  const entry = look.map.get(name);
   const v = raw === null ? { ok: false, why: fs.existsSync(file) ? "it isn't JSON" : 'it is gone' } : verify(raw, { key: k.key, purpose: 'state', name });
   if (v.ok && Number.isSafeInteger(v.seq) && (entry === undefined || v.seq >= entry)) {
     if (hub && v.seq !== entry) takeStore(file, v.seq, bodyOf(raw));
     return bodyOf(raw);
   }
-  const copy = storeCopy(file, hub && entry !== undefined ? { seq: entry } : {});
-  if (!hub) return v.ok || copy === null ? bodyOf(raw) : copy;
+  const copy = storeCopy(file, entry !== undefined ? { seq: entry } : {});
+  // (not the hub: a store the hub never took is as it is, like the hub will take it; else the hub's copy, or none)
+  if (!hub) return entry === undefined && !look.strict ? bodyOf(raw) : copy;
   const none = raw === null && !fs.existsSync(file);
   if (none && entry === 0) return null; // (there was none, and there is none)
+  if (lock && !locked) return withFileLock(lock, () => readStore(file, { lock, locked: true }));
   if (entry === undefined && !seenStrict) {
     // never taken. None there: remembered as none (0), so one that appears unsigned later isn't taken as it is
     if (none) {

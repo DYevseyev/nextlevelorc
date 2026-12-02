@@ -205,7 +205,8 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   `writeSignedStore` in `test/helpers.mjs` for a test that plants one), with their migration: `STORES_SIGNED` (what a
   version signs of them), `markAway` (the owner's signed note, `stores-away.json`, left by the updater's prepare and
   `nextlevel channel` before a project moves to a version that signs less) and the hub's `awayNote`, which then takes
-  the stores as they are once. `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
+  the stores as they are once; and since 2B-1b3 the cards (`notes.json`, `handoff.json`: `signed` in `cardStore`,
+  `seenLook` for a process that isn't the hub, which never builds on a store written by hand). `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
   and `CONIN$`); `src/lib/toolfiles.mjs` — the files the tools need, launchers followed to what they run (FR-013);
   `src/lib/slotfiles.mjs` — the hub's files in a worker's slot, never written through a link;
   `src/lib/workerlog.mjs` — a worker's log as plain, redacted text. `src/lib/sandbox.mjs` —

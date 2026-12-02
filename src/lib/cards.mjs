@@ -72,6 +72,12 @@ export const when = (iso) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 };
 
+// (a store read without the hub's check: its signature is no part of it)
+const unsigned = (obj) => {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
+  const { sig, ...rest } = obj;
+  return rest;
+};
 function readJson(file) {
   try {
     return JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -434,16 +440,18 @@ export const firstLine = (s) => String(s ?? '').split('\n')[0].trim();
 // The project's stores. `stateDir`: .nextlevel/; `files`: { notes, handoff } Markdown paths from the
 // project's top folder.
 // onLock: what the lock met on the way (lib/filelock.mjs), for a caller that logs it
-export function cardStore({ root, stateDir, files, onLock }) {
+// `signed`: { read(file, { locked }) -> the store's content or null, write(file, data) }: the hub's check of a signed
+// store (FR-017 part 2B, 2B-1b3). Without it (the daily report, tests of this file alone) the file is read as it is.
+export function cardStore({ root, stateDir, files, onLock, signed = null }) {
   const jsonFile = (kind) => path.join(stateDir, KINDS[kind].file);
   const mdFile = (kind) => path.join(root, files[kind]);
   const storeName = (kind) => path.relative(root, jsonFile(kind)).split(path.sep).join('/');
 
   // The store as it is, with the Markdown's own items when it was never saved, or with lines added to the
   // file by hand since nextlevel wrote it. { data, changed }
-  function load(kind) {
+  function load(kind, { locked = false } = {}) {
     const k = KINDS[kind];
-    const saved = readJson(jsonFile(kind));
+    const saved = signed ? signed.read(jsonFile(kind), { locked }) : unsigned(readJson(jsonFile(kind)));
     const data = saved && Array.isArray(saved.items) ? { version: VERSION, next: 1, generated: '', ...saved } : { version: VERSION, next: 1, generated: '', items: [] };
     if (kind === 'handoff') for (const x of data.items) x.thread = threadOf(x);
     const md = readText(mdFile(kind));
@@ -502,7 +510,7 @@ export function cardStore({ root, stateDir, files, onLock }) {
       const result = withFileLock(
         path.join(stateDir, 'cards'),
         (stillMine) => {
-          const { data } = load(kind);
+          const { data } = load(kind, { locked: true });
           // (a Done past its Undo becomes final first, in the same write as this change: never lost to it)
           if (kind === 'handoff') settleIn(data);
           const r = fn(data);
@@ -511,7 +519,8 @@ export function cardStore({ root, stateDir, files, onLock }) {
           if (attempt < 3 && !stillMine()) return r;
           if (readText(mdFile(kind)) !== md) writeAtomic(mdFile(kind), md);
           data.generated = hash(md);
-          writeAtomic(jsonFile(kind), `${JSON.stringify(data, null, 2)}\n`);
+          if (signed) signed.write(jsonFile(kind), data);
+          else writeAtomic(jsonFile(kind), `${JSON.stringify(data, null, 2)}\n`);
           wrote = true;
           return r;
         },

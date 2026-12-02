@@ -276,9 +276,21 @@ the stores signed so far.
   changed anything leaves the note for the running hub: one more take of stores it signed itself.
 - Not covered: a version change made by a version from before this step (its `channel` command leaves no note), and the
   first update, which needs none (no numbers yet). Pending requests are never signed by an update: the card lists them.
-Next (2B-1b3 on): the stores several processes write (the cards, settings, usage, job records; each raises
-`STORES_SIGNED`), the PC's files and the launcher's check, the other requests (`ui-open.json`, the stop requests, scan
-and tester requests).
+As built (2B-1b3, the cards): `notes.json` and `handoff.json`, the first stores several processes write (the hub, the
+dashboard, the owner's and the orchestrator's commands). `STORES_SIGNED` is 2.
+- The cards' store (`src/lib/cards.mjs`) reads and writes through the hub's check (`signed` in `cardStore`; `cards()` in
+  `hub.mjs`), under the cards' own lock: every writer signs with purpose `state` and the next number.
+- A process that isn't the hub reads the hub's memory (`seenLook`, read only) and takes a store only when it is signed
+  and not below the hub's number; else the hub's last good copy, or none. What it then writes is built on that, and
+  numbered one above the higher of the hub's number and the file's. So a command never signs a store written by hand
+  or an older copy put back, and a store deleted under it comes back with a number the hub takes.
+- The hub takes a command's signed write when it sees it (number and copy). What it sets aside, puts back or takes as it
+  is happens under the cards' lock, so a command's change in between is never lost.
+- A store the hub never took is as it is for a command too, as it will be for the hub (and while the owner's note that
+  an older version ran here waits).
+- Not yet: `settings.json`, job records, process records, the guard's records.
+Next (2B-1b4 on): `settings.json` and the job records (each raises `STORES_SIGNED`), the PC's files and the launcher's
+check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's
 
