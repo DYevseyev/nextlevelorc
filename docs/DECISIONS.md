@@ -2238,6 +2238,14 @@ One entry each: date, decision, why, alternatives.
   Readers outside the hub check no number: they change nothing, and giving them the memory would mean a second writer
   for it. Alternative: keep the number inside the guard's folder only and leave the files unsigned with a hash (a
   command's write, coming in 2B-1b3, could then never be told from a worker's).
+- 2026-12-02 — **A command reads the hub's memory before it builds on the cards** (FR-017 part 2B, 2B-1b3). With several
+  writers a signature alone would launder: a worker writes `notes.json` by hand, the owner's next `nextlevel note add`
+  reads it, adds a line and signs the lot. So every writer goes through the same check as the hub, with the hub's
+  memory read only: a store that isn't signed, or is below the hub's number, is never built on (the hub's last good
+  copy is, or nothing). Only the hub writes the memory and the copies, so there is still one writer for them, and the
+  hub alone says what was set aside (a command's read stays silent; its write goes over the forgery, and the hub takes
+  the signed result). The check runs under the cards' lock when it changes anything. Alternative: let only the hub
+  write the cards and have commands ask it (a request per change): every card command would then need a running hub.
 - 2026-12-02 — **The stores' migration is a signed note from the owner's process, taken by the hub** (FR-017 part 2B).
   After a Go back the older version writes `rounds.json` and `closed.json` without a good signature, and nothing in the
   project can tell that from a worker's hand. So the version that signs leaves, before the project moves to one that

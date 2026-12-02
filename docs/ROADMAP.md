@@ -13,7 +13,8 @@ field report that blocks someone comes first. `docs/HISTORY.md` has what is done
   aside, with a card on Home. Since 2B-1b2 the two stores only the hub writes (`rounds.json`, `closed.json`) are signed
   with a number that rises: one written by hand, an older copy put back or a deleted one is set aside and the hub's last
   good one put back; a Go back and forward again keeps what the older version wrote there (the owner's update leaves a
-  signed note of it). Next: the stores several processes write, and the PC's files.
+  signed note of it). Since 2B-1b3 the cards (`notes.json`, `handoff.json`) are signed by every writer, and a command
+  never builds on one written by hand. Next: `settings.json` and the job records, then the PC's files.
 - **The agents as another Windows user** (FR-017 part 2B: a separate account, a container or WSL). Every agent runs as
   your own user today, so an engine without its own permission checks can read and write anything you can
   (`docs/KNOWN_ISSUES.md`, "What an agent running as the owner can still do"). This turns what stays open into walls.

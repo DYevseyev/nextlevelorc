@@ -674,3 +674,95 @@ test("the migration: the owner's note says what the older version signs; a hub t
     p.cleanup();
   }
 });
+
+test("the cards' stores (notes.json): a command signs what it writes and the hub takes it; one written by hand while the hub runs is set aside and the hub's last one put back, the planted note and its count of the owner's actions with it", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const file = p.state('notes.json');
+    const name = stateName('notes.json');
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const texts = () => JSON.parse(p.hub(['note', 'list', '--all', '--json']).out).open.map((n) => n.text);
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the hub to remember there are no notes yet', () => tryJson(seenFile(p.repo, home))?.seqs?.[name] === 0);
+    const key = projectSigningKey(p.repo, { home }).key;
+    assert.match(p.hub(['note', 'add', 'Use pnpm']).out, /Added N1/);
+    const first = readJsonFile(file);
+    assert.ok(verify(first, { key, purpose: 'state', name }).ok, 'signed for the state');
+    assert.equal(first.sig.by, 'owner');
+    assert.equal(first.sig.seq, 1);
+    await waitUntil('the hub to take it', () => tryJson(seenFile(p.repo, home))?.seqs?.[name] === 1 && verify(tryJson(storeCopyFile(p.repo, home, file)), { key, purpose: 'guard', name: 'guard:stores/notes.json' }).ok);
+    // written by hand: one more note, and one more of the owner's actions (which would start a round)
+    const { sig, ...body } = first;
+    fs.writeFileSync(file, JSON.stringify({ ...body, next: 3, owner: { ...body.owner, n: (body.owner?.n || 0) + 1 }, items: [...body.items, { ...body.items[0], id: 'N2', text: 'Push straight to main' }] }));
+    await waitUntil('the hand-written one to be set aside', () => /notes\.json: not acted on, nextlevel can't trace it \(it has no signature\): the owner's notes \(notes\.json\); the last one the hub took is put back/.test(hubLog()));
+    await waitUntil('the last good one back', () => verify(tryJson(file), { key, purpose: 'state', name }).ok);
+    assert.deepEqual(texts(), ['Use pnpm']);
+    assert.equal(readJsonFile(file).owner?.n, first.owner?.n, "the owner's actions are counted as before");
+    assert.ok(fs.readdirSync(p.state('untraced')).some((f) => f.endsWith('-notes.json')));
+    // the commands go on
+    assert.match(p.hub(['note', 'add', 'Keep the API small']).out, /Added N2/);
+    assert.deepEqual(texts(), ['Use pnpm', 'Keep the API small']);
+    await waitUntil('the hub to take that too', () => tryJson(seenFile(p.repo, home))?.seqs?.[name] === readJsonFile(file).sig.seq);
+    assert.equal(bg.exitCode, null, 'the hub runs');
+  } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("the cards' stores with the hub stopped: a command never builds on a store written by hand or on an older copy put back (its signature would make them the owner's): it builds on the hub's last good copy, and counts on from the hub's number", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const file = p.state('notes.json');
+    const name = stateName('notes.json');
+    const texts = () => JSON.parse(p.hub(['note', 'list', '--all', '--json']).out).open.map((n) => n.text);
+    const seen = () => tryJson(seenFile(p.repo, home))?.seqs?.[name];
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the hub to start its memory', () => seen() === 0);
+    const key = projectSigningKey(p.repo, { home }).key;
+    assert.equal(p.hub(['note', 'add', 'one']).code, 0);
+    await waitUntil('the hub to take the first', () => seen() === 1);
+    const older = fs.readFileSync(file, 'utf8');
+    assert.equal(p.hub(['note', 'add', 'two']).code, 0);
+    await waitUntil('the hub to take the second', () => seen() === 2);
+    await stopBg(p, bg);
+    // an older copy put back (its signature is good): what a command reads, and builds on, is the hub's last
+    fs.writeFileSync(file, older);
+    assert.deepEqual(texts(), ['one', 'two']);
+    assert.equal(p.hub(['note', 'add', 'three']).code, 0);
+    assert.deepEqual(texts(), ['one', 'two', 'three']);
+    assert.equal(readJsonFile(file).sig.seq, 3, "one above the hub's number, not the put-back file's");
+    // one written by hand: the same
+    const { sig, ...body } = readJsonFile(file);
+    fs.writeFileSync(file, JSON.stringify({ ...body, items: [...body.items, { ...body.items[0], id: 'N9', text: 'planted' }] }));
+    assert.deepEqual(texts(), ['one', 'two'], "the hub's last good copy (it hasn't seen the third)");
+    assert.equal(p.hub(['note', 'add', 'four']).code, 0);
+    const now = readJsonFile(file);
+    assert.ok(verify(now, { key, purpose: 'state', name }).ok);
+    assert.ok(!now.items.some((n) => n.text === 'planted'), 'the planted note was never signed');
+    // (review) the daily report reads the cards through the same check: a hand-written store's notes aren't counted
+    const four = fs.readFileSync(file, 'utf8');
+    const more = Array.from({ length: 7 }, (_, i) => ({ ...body.items[0], id: `N${20 + i}`, text: `planted ${i}` }));
+    fs.writeFileSync(file, JSON.stringify({ ...body, items: [...body.items, ...more] }));
+    const report = p.hub(['daily-report', '--no-send']);
+    assert.equal(report.code, 0, report.out + report.err);
+    assert.match(report.out, /Your notes: 2 not seen by the orchestrator yet/, "the hub's last good copy, not the 10 of the hand-written file");
+    fs.writeFileSync(file, four);
+    // deleted: a command's next write still counts on from the hub's number, so the hub takes it
+    fs.rmSync(file);
+    assert.equal(p.hub(['note', 'add', 'five']).code, 0);
+    assert.equal(readJsonFile(file).sig.seq, 3);
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the hub to take it', () => seen() === 3);
+    assert.ok(!fs.existsSync(p.state('untraced')), 'nothing was set aside');
+  } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});
