@@ -129,7 +129,7 @@ import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
-import { awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify } from './lib/sign.mjs';
+import { STORES_SIGNED, awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
 import { UNDO_MS, acceptState, acceptWords, awaitsOwner, cardStore, eventsOf, firstLine, noteGroups, unreadAnswer } from './lib/cards.mjs';
@@ -2537,9 +2537,12 @@ function awayNote() {
   const hold = updateHoldFor(ROOT);
   if (hold && hold.to !== runningVersion(TOOL_ROOT)) return;
   const k = signingKey();
-  if (!k.key) return;
+  if (!k.key || !seenMem) return; // (signingKey() may have found a new key and dropped the memory: the next look reads it)
   const note = readJson(f);
   const v = note === null ? { ok: false, why: "it isn't JSON" } : verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' });
+  // (a note for a version that signs as much as this one, or more: this hub is the one it went back to, or one beside
+  // it. It waits for a hub that signs more, and nothing is taken as it is here)
+  if (v.ok && !(Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED)) return;
   if (!v.ok || note.n !== seenAway + 1) {
     untraced({ file: f, kind: 'seen', why: v.ok ? `it is a copy of an older one: its number ${note.n} isn't ${seenAway + 1}, the next the hub takes` : v.why, what: "a note that an older nextlevel ran here (stores-away.json): the hub's stores aren't taken as they are for it" });
     return;

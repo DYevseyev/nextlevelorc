@@ -1168,13 +1168,19 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   closes that.
 - **The guard's folder put back whole.** The hub's copy of each store is signed with the store's number, so a copy
   written by hand is never put back. Someone who puts back the hub's memory and its copies together, as they were at
-  an earlier time, with the stores of that time, isn't told apart (layer 2 keeps agents out of that folder).
+  an earlier time, with the stores of that time, isn't told apart (layer 2 keeps agents out of that folder). The same
+  for the hub's memory copied together with a waiting note that an older version ran here: put back later, both, they
+  make the hub take hand-written stores as they are, with a line in hub.log and no card.
 - **After a Go back and forward again** the hub takes these stores as the older version left them, once: the update (or
   `nextlevel channel`) left the owner's signed note that a version which doesn't sign them would run. What isn't
   covered: a project moved to this version by an older version's own `nextlevel channel` after it had already run a
   version that signs (no note is left then). Its stores are set aside (the card says so) and the hub's last ones put
   back: a task closed while on the older version shows as planned again (`nextlevel close` it again), and autopilot's
   count starts from the older state (press Run a round now if a round is owed).
+- **Back across two steps and forward again.** The note names what the version it goes back to signs, and a hub that
+  signs no more than that leaves it for one that does. A project that goes back from a later step to this one, then
+  further back, then forward step by step has one note for the last move only: what the step in between signs more
+  than the oldest may be set aside there (the card says so).
 - **An update you stopped before it changed anything** (Stop waiting on a Go back) leaves that note: the running hub
   takes its own stores as they are once more. Between the click and that moment a store written by hand would be taken
   with them.

@@ -265,7 +265,8 @@ the stores signed so far.
 - Each version says what it signs of the stores (`STORES_SIGNED` in its `src/lib/sign.mjs`, read from the file like
   `FORMAT`). Before the owner's process moves a project to a version that signs less (the updater as it prepares a Go
   back or an older candidate; `nextlevel channel release|pin|candidate`), it leaves a note in the guard's folder,
-  `stores-away.json`, signed with purpose `guard` and numbered one above the count in `seen.json` (`away`).
+  `stores-away.json`, signed with purpose `guard` and numbered one above the count in `seen.json` (`away`), with what
+  that version signs (`level`): a hub that signs no more than that leaves the note for one that does.
 - The hub of a version that signs them, finding the note, forgets its numbers, raises the count and removes the note:
   each store is then taken as it is, once, and signed, as at the first update. A note with any other number (a copy of
   an old one put back) is set aside as untraced and takes nothing. While an update is on its way to another version the

@@ -50,7 +50,9 @@ export function storesLevelOf(versionDir) {
 // The owner's processes (the updater, `nextlevel channel`) call this before a project moves to a version that signs
 // less. -> { written } or { skipped: why } (no key, or a memory that can't be trusted: then nothing was signed to begin
 // with, or the hub is strict and the owner's new key is the way)
-export function markAway(root, { home, to = '', at = new Date().toISOString() } = {}) {
+// `level`: what the version it moves to signs (storesLevelOf): the note is for a hub that signs more than that, and a hub
+// that signs no more leaves it where it is (a Go back from a later step to this one must not use it up here).
+export function markAway(root, { home, to = '', level = 0, at = new Date().toISOString() } = {}) {
   const k = projectSigningKey(root, { home });
   if (!k.key) return { skipped: 'no key' };
   let seen = null;
@@ -63,7 +65,7 @@ export function markAway(root, { home, to = '', at = new Date().toISOString() } 
   const n = (Number.isSafeInteger(seen.away) && seen.away >= 0 ? seen.away : 0) + 1;
   const file = awayFile(root, home);
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, `${JSON.stringify(sign({ n, to: String(to).slice(0, 80) }, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json', by: 'owner', at }), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(tmp, `${JSON.stringify(sign({ n, to: String(to).slice(0, 80), level: Number.isSafeInteger(level) && level >= 0 ? level : 0 }, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json', by: 'owner', at }), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   fs.renameSync(tmp, file);
   return { written: n };
 }

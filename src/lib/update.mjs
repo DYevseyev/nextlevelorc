@@ -407,7 +407,8 @@ export function cmdChannel(args, { root }) {
   // version that signs them when it runs here again. FR-017 part 2B, the migration)
   const noteAway = (name) => {
     try {
-      if (name && storesLevelOf(versionPath(name)) < STORES_SIGNED) markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: name });
+      const level = name ? storesLevelOf(versionPath(name)) : STORES_SIGNED;
+      if (level < STORES_SIGNED) markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: name, level });
     } catch {
       // the hub then sets the stores aside and puts its last ones back, and says so on Home
     }

@@ -638,3 +638,39 @@ test("the migration: while an update is on its way to another version (a Go back
     p.cleanup();
   }
 });
+
+test("the migration: the owner's note says what the older version signs; a hub that signs no more than that leaves the note where it is and takes nothing as it is (review)", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const file = p.state('closed.json');
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const closure = (reason) => ({ at: '2026-11-01T10:00:00.000Z', by: 'owner', source: "the owner's command", reason, discarded: false, branch: '', jobState: '', milestone: '', title: '' });
+    fs.mkdirSync(p.state(), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: { 'X-1': closure('one') } }));
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('closed.json to be signed', () => tryJson(file)?.sig);
+    await stopBg(p, bg);
+    // a later version went back to this one: its note names this version's own level
+    assert.deepEqual(markAway(p.repo, { home, to: 'this-version', level: STORES_SIGNED }), { written: 1 });
+    assert.equal(readJsonFile(awayFile(p.repo, home)).level, STORES_SIGNED);
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: { 'X-1': closure('one'), 'X-9': closure('planted') } }));
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the hand-written store to be set aside', () => /closed\.json: not acted on, nextlevel can't trace it \(it has no signature\)/.test(hubLog()));
+    await waitUntil('the last good one back', () => tryJson(file)?.sig && !tryJson(file).tasks['X-9']);
+    await hubRounds(p, 3);
+    assert.ok(fs.existsSync(awayFile(p.repo, home)), 'the note waits for a hub that signs more');
+    assert.doesNotMatch(hubLog(), /this project ran on nextlevel|stores-away\.json: not acted on/);
+    assert.equal(tryJson(seenFile(p.repo, home))?.away, undefined, 'and isn\'t counted');
+    // a note for a version that signs less is taken, as before
+    await stopBg(p, bg);
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0', level: 0 }), { written: 1 });
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the note to be taken', () => !fs.existsSync(awayFile(p.repo, home)) && /this project ran on nextlevel v0\.2\.0/.test(hubLog()));
+  } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});

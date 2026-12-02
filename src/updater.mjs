@@ -516,10 +516,11 @@ async function prepare(id, p) {
   // A version that signs less of the hub's stores than this one (a Go back, an older candidate) writes them unsigned:
   // each project gets the owner's signed note of it, which the hub of a version that signs them takes when it runs
   // there again (markAway; FR-017 part 2B, the migration)
-  if (storesLevelOf(versionPath(p.to)) < STORES_SIGNED) {
+  const toLevel = storesLevelOf(versionPath(p.to));
+  if (toLevel < STORES_SIGNED) {
     for (const root of p.projects) {
       try {
-        const r = markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: p.to });
+        const r = markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: p.to, level: toLevel });
         log(id, `${projectName(root)}: ${r.written ? `noted that ${p.to} doesn't sign the hub's stores` : `no note for the stores (${r.skipped})`}`);
       } catch (err) {
         log(id, `${projectName(root)}: couldn't note that ${p.to} doesn't sign the hub's stores (${err.message})`);
