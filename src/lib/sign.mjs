@@ -32,6 +32,43 @@ export const actedFile = (root, home) => path.join(guardDir(root, home), 'acted.
 // and started empty with each new key; the last good copy of each store lies beside it in stores/
 export const seenFile = (root, home) => path.join(guardDir(root, home), 'seen.json');
 export const storeCopyFile = (root, home, name) => path.join(guardDir(root, home), 'stores', path.basename(name));
+// What this version signs of the stores (a number that rises with each step that signs more of them). A version whose
+// number is lower writes some of them unsigned: before the owner moves a project to one (Go back, an older pin or
+// candidate), this version leaves a signed note in the guard's folder (stores-away.json), and the hub of a version that
+// signs them, finding it, takes the stores as they are once more (the design's "Going forward again"). The note carries
+// a number one above the count in seen.json, which the hub raises as it takes it: a copy of an old note is refused.
+export const STORES_SIGNED = 1;
+export const awayFile = (root, home) => path.join(guardDir(root, home), 'stores-away.json');
+// The number a version's folder says (read from its file, never its code run here): 0 for one from before, or unreadable
+export function storesLevelOf(versionDir) {
+  try {
+    return Number(fs.readFileSync(path.join(versionDir, 'src', 'lib', 'sign.mjs'), 'utf8').match(/^export const STORES_SIGNED = (\d+);/m)?.[1]) || 0;
+  } catch {
+    return 0;
+  }
+}
+// The owner's processes (the updater, `nextlevel channel`) call this before a project moves to a version that signs
+// less. -> { written } or { skipped: why } (no key, or a memory that can't be trusted: then nothing was signed to begin
+// with, or the hub is strict and the owner's new key is the way)
+// `level`: what the version it moves to signs (storesLevelOf): the note is for a hub that signs more than that, and a hub
+// that signs no more leaves it where it is (a Go back from a later step to this one must not use it up here).
+export function markAway(root, { home, to = '', level = 0, at = new Date().toISOString() } = {}) {
+  const k = projectSigningKey(root, { home });
+  if (!k.key) return { skipped: 'no key' };
+  let seen = null;
+  try {
+    seen = JSON.parse(fs.readFileSync(seenFile(root, home), 'utf8'));
+  } catch {
+    return { skipped: 'no memory of the stores yet' };
+  }
+  if (!verify(seen, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok) return { skipped: "the hub's memory of the stores doesn't verify" };
+  const n = (Number.isSafeInteger(seen.away) && seen.away >= 0 ? seen.away : 0) + 1;
+  const file = awayFile(root, home);
+  const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(sign({ n, to: String(to).slice(0, 80), level: Number.isSafeInteger(level) && level >= 0 ? level : 0 }, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json', by: 'owner', at }), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
+  fs.renameSync(tmp, file);
+  return { written: n };
+}
 const emptySeen = (key, at) => `${JSON.stringify(sign({ seqs: {} }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at }), null, 2)}\n`;
 const emptyActed = (key, at) => `${JSON.stringify(sign({ ids: {} }, { key, purpose: 'guard', name: 'guard:acted.json', by: 'hub', at }), null, 2)}\n`;
 function startActed(root, home, key, at) {

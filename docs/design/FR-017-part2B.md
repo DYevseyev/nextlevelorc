@@ -260,10 +260,25 @@ As built (2B-1b2): the stores' mechanism, on the two stores only the hub writes,
 - Another process (a command, the dashboard alone, the advisor's briefing) takes a signed store, else the hub's last
   good copy, checks no number and changes nothing. The daily report and the doctor's `project.plans` still read
   `closed.json` through its shape check only.
-- No migration yet, so this step must not be released before it: after a Go back, the older version writes these stores
-  without a good signature, and coming forward the hub sets them aside and puts back what it last took (KNOWN_ISSUES).
-Next (2B-1b3 on): the stores several processes write (the cards, settings, usage, job records), the PC's files and the
-launcher's check, the other requests (`ui-open.json`, the stop requests, scan and tester requests) and the migration.
+As built (the migration, `markAway` in `src/lib/sign.mjs` and `awayNote` in `hub.mjs`): "Going forward again" above, for
+the stores signed so far.
+- Each version says what it signs of the stores (`STORES_SIGNED` in its `src/lib/sign.mjs`, read from the file like
+  `FORMAT`). Before the owner's process moves a project to a version that signs less (the updater as it prepares a Go
+  back or an older candidate; `nextlevel channel release|pin|candidate`), it leaves a note in the guard's folder,
+  `stores-away.json`, signed with purpose `guard` and numbered one above the count in `seen.json` (`away`), with what
+  that version signs (`level`): a hub that signs no more than that leaves the note for one that does.
+- The hub of a version that signs them, finding the note, forgets its numbers, raises the count and removes the note:
+  each store is then taken as it is, once, and signed, as at the first update. A note with any other number (a copy of
+  an old one put back) is set aside as untraced and takes nothing. While an update is on its way to another version the
+  note waits, so the hub that still runs before a Go back's switch doesn't use it up.
+- This is the update "signing the stores as the owner's": the note comes from the owner's process, after the click, and
+  what the older version wrote in between was acted on by that version anyway. An update the owner stopped before it
+  changed anything leaves the note for the running hub: one more take of stores it signed itself.
+- Not covered: a version change made by a version from before this step (its `channel` command leaves no note), and the
+  first update, which needs none (no numbers yet). Pending requests are never signed by an update: the card lists them.
+Next (2B-1b3 on): the stores several processes write (the cards, settings, usage, job records; each raises
+`STORES_SIGNED`), the PC's files and the launcher's check, the other requests (`ui-open.json`, the stop requests, scan
+and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's
 

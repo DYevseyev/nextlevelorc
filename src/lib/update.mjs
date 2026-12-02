@@ -25,7 +25,9 @@ import { resolveBin } from './proc.mjs';
 import { TOOL_ROOT } from './project.mjs';
 import { FETCH_ARGS, isReleaseName, judgeTags, newerReleases, readSeen, recordSeen } from './releases.mjs';
 import { agentSession, ownerOnly } from './session.mjs';
-import { addVersion, candidateName, channelOf, maintenanceOff, readChannels, readVersions, runningVersion, setChannel, versionFor } from './versions.mjs';
+import { STORES_SIGNED, markAway, storesLevelOf } from './sign.mjs';
+import { agentsHome } from './ancestry.mjs';
+import { addVersion, candidateName, channelOf, maintenanceOff, readChannels, readVersions, runningVersion, setChannel, versionFor, versionPath } from './versions.mjs';
 import { branchNameProblem } from './push.mjs';
 
 const say = (m) => console.log(m);
@@ -401,8 +403,19 @@ export function cmdChannel(args, { root }) {
     say(`Not changing what this project runs while nextlevel is at work: ${running.join('; ')}. Stop the hub, let workers finish, then run it again.`);
     return 1;
   }
+  // (a version that signs less of the hub's stores writes them unsigned: the owner's signed note of it, for the hub of a
+  // version that signs them when it runs here again. FR-017 part 2B, the migration)
+  const noteAway = (name) => {
+    try {
+      const level = name ? storesLevelOf(versionPath(name)) : STORES_SIGNED;
+      if (level < STORES_SIGNED) markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: name, level });
+    } catch {
+      // the hub then sets the stores aside and puts its last ones back, and says so on Home
+    }
+  };
   if (what === 'release') {
     if (ref !== undefined) return say('nextlevel channel release takes nothing after it.'), 1;
+    noteAway(readVersions().release);
     setChannel(root, null);
     refreshAvailable();
     say(`This project follows releases now (${readVersions().release}).`);
@@ -417,6 +430,7 @@ export function cmdChannel(args, { root }) {
     maintenanceOff(toolGit);
     const made = addVersion(toolGit, rel.name, rel.commit, { kind: 'release' });
     if (!made.ok) return say(`Couldn't make the folder for ${rel.name}: ${made.message}`), 1;
+    noteAway(rel.name);
     setChannel(root, { channel: 'pin', ref: rel.name });
     refreshAvailable();
     say(`This project is pinned at ${rel.name} now: it stays there until nextlevel channel release.`);
@@ -433,6 +447,7 @@ export function cmdChannel(args, { root }) {
     maintenanceOff(toolGit);
     const made = addVersion(toolGit, name, tip, { kind: 'candidate' });
     if (!made.ok) return say(`Couldn't make the folder for ${name}: ${made.message}`), 1;
+    noteAway(name);
     setChannel(root, { channel: 'candidate', ref, version: name });
     refreshAvailable();
     say(`This project follows the candidate ${ref} now, at ${tip.slice(0, 7)} (${name}). It runs whatever sessions push to ${ref}, once you update (nextlevel update): for trying a change before its release, never for a project whose work matters.`);
