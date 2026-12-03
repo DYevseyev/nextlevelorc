@@ -3210,7 +3210,9 @@ function untraced({ file, kind, why, what, keep = false }) {
     setStatus(own, { state: 'error', notStarted: true, error: `its request in the queue was set aside, not acted on (${String(why).slice(0, 200)}): nothing ran. If you want it, ask again: nextlevel retry ${own}`, waiting: null, waitingFor: null, finishedAt: now(), acked: false });
   }
   const tasks = [...new Set([...sinceLastLook, ...runningTasks()])];
-  for (const t of tasks) {
+  // (the dashboard's process names the tasks on the card but leaves their records to the hub: its write of a record the
+  // hub changed meanwhile would bring the older state back, signed)
+  for (const t of SIGNER === 'dashboard' ? [] : tasks) {
     const prev = Array.isArray(jobStatus(t)?.untraced) ? jobStatus(t).untraced : [];
     setStatus(t, { untraced: [...prev, { at: clockIso(), kind, what: String(what).slice(0, 200) }].slice(-20) });
   }
