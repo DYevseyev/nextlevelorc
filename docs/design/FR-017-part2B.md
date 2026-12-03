@@ -301,7 +301,21 @@ As built (2B-1b5, the key gone): with no key the stores are read as they are (no
 them with nothing would lose the owner's cards and closures to a key file's deletion). Requests were already held
 then; now autopilot's rounds are too (`keyHold` before `startRound`, held like the lock test's: no round, no fuse), so
 a deleted key plus a hand-written `"autopilot": true` starts nothing.
-Next (2B-1b6 on): the job records (raising `STORES_SIGNED`), the PC's files and the launcher's
+As built (2B-1b6, a job's status): `jobs/<id>/status.json`, written by the hub, by the run the hub starts for a
+worker's attempt, and by commands. `STORES_SIGNED` is 4.
+- `jobStatus` and `setStatus` go through the stores' check: signed with purpose `state` under the name
+  `state:jobs/<id>/status.json` and a rising number; the hub remembers the number and keeps its last good copy
+  (`stores/jobs/<id>/status.json` in the guard's folder). A bad one is set aside and the copy put back, rather than
+  the job stopped as section 3.2's table said: the job's honest state is what the orchestrator must go on reading.
+- New jobs appear for ever, so "the hub has no number for it" can't mean "taken as it is" as for a store with one
+  name. The hub takes the records that are there at its first look (`jobsTick`, one line in hub.log, `jobs: true` in
+  `seen.json`); from then on a record with no number counts only when it is signed, for the hub and for every other
+  process. The owner's note that an older version ran here starts that look again.
+- A process that isn't the hub reads `seen.json` once while the file stays as it is (`lookMemo`): a look at every job
+  doesn't read it per job.
+- Not yet: `job.json` (its `resolved` arguments start the engine), `run.json` (the pids the hub stops), process
+  records, the guard's records.
+Next (2B-1b7 on): a job's `job.json` and `run.json` (raising `STORES_SIGNED`), the PC's files and the launcher's
 check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's

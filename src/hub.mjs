@@ -457,10 +457,25 @@ const setSetting = (k, v) => updateSettings((s) => ({ ...s, [k]: v }));
 // Run a round now's count (round-now.json: the dashboard raises it; an agent can write it too): a whole number, else 0
 const pressCount = (r) => (Number.isSafeInteger(r?.n) && r.n >= 0 ? r.n : 0);
 const jobDir = (id) => path.join(JOBS, id);
-const jobStatus = (id) => readJson(path.join(jobDir(id), 'status.json'));
+// A job's status.json is a signed record (FR-017 part 2B, 2B-1b6: "signed stores", below): whoever writes it signs it
+// (the hub, the worker's run that the hub starts, a command), and one written by hand is set aside for the hub's last
+// good copy, so "done" is never a worker's own word.
+const statusFile = (id) => path.join(jobDir(id), 'status.json');
+const jobStatus = (id) => {
+  const s = readStore(statusFile(id));
+  return s && typeof s === 'object' && !Array.isArray(s) && !s.removed ? s : null;
+};
+// Take a job away (the bridge test's own, before and after it runs). Its folder goes but for its record, which says so,
+// signed with the next number: a record that is simply gone would be one deleted by hand, and the hub's last good copy
+// would stand for it.
+function removeJob(id) {
+  const d = jobDir(id);
+  for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (f !== 'status.json') fs.rmSync(path.join(d, f), { recursive: true, force: true });
+  writeStore(statusFile(id), { id, removed: now() });
+}
 function setStatus(id, patch) {
   const s = { ...(jobStatus(id) || { id }), ...patch, updatedAt: now() };
-  writeJson(path.join(jobDir(id), 'status.json'), s);
+  writeStore(statusFile(id), s);
   return s;
 }
 function allJobs() {
@@ -2517,7 +2532,13 @@ const storeWords = (file) =>
           ? 'the handoff cards (handoff.json)'
           : file === SETTINGS
             ? "the hub's switches and holds (settings.json: autopilot's switch among them)"
-            : `the hub's ${path.basename(file)}`;
+            : isJobRecord(file)
+              ? `the record of job ${path.basename(path.dirname(file))} (${path.basename(file)}: its state, as the hub verified it)`
+              : `the hub's ${path.basename(file)}`;
+// A job's record (jobs/<id>/status.json). New ones appear for ever, so "never seen" can't mean "taken as it is" as it
+// does for a store with one name: once the hub has taken the jobs that were there (seenJobs, kept in seen.json), a
+// record it has no number for counts only when it is signed.
+const isJobRecord = (file) => path.dirname(path.dirname(file)) === JOBS;
 const bodyOf = (obj) => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
   const { sig, ...rest } = obj;
@@ -2527,6 +2548,10 @@ let seenMem = null; // Map store name -> the highest seq the hub took
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
 let seenAway = 0; // how many of the owner's notes "an older version ran here" the hub has taken (stores-away.json)
+let seenJobs = false; // the jobs that were there when the hub first signed job records are taken: a new one must be signed
+let jobsAdopted = 0;
+let seenBatch = false;
+const asideNow = new Set(); // stores being set aside right now (readStore) // several takes in a row (the first look at every job): seen.json is written once, after them
 function seenSeqs() {
   if (seenMem) {
     awayNote();
@@ -2535,6 +2560,7 @@ function seenSeqs() {
   seenMem = new Map();
   seenStrict = false;
   seenAway = 0;
+  seenJobs = false;
   const k = signingKey();
   const f = seenFile(ROOT, AGENTS_HOME);
   let rec = null;
@@ -2553,37 +2579,52 @@ function seenSeqs() {
   }
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) seenMem.set(name, n);
   if (Number.isSafeInteger(rec.away) && rec.away > 0) seenAway = rec.away;
+  seenJobs = rec.jobs === true;
   awayNote();
   return seenMem || seenSeqs(); // (awayNote's look at the key may have dropped the memory: read again)
 }
 // What the hub's memory says, for a process that isn't the hub (a command, the dashboard alone): read each time, never
 // written. { map, strict }: strict when it can't be trusted (then only a signed store counts). The owner's waiting note
 // that an older version ran here counts as it will for the hub: nothing remembered yet, each store as it is.
+let lookMemo = null; // (not the hub) seen.json as read and checked, while the file stays as it is: a look at every job reads it once
 function seenLook() {
   if (SIGNER === 'hub') {
     const map = seenSeqs();
-    return { map, strict: seenStrict };
+    return { map, strict: seenStrict, jobs: seenJobs };
   }
   const k = signingKey();
-  const map = new Map();
-  let rec = null;
+  const f = seenFile(ROOT, AGENTS_HOME);
+  let stamp = '';
   try {
-    rec = JSON.parse(fs.readFileSync(seenFile(ROOT, AGENTS_HOME), 'utf8'));
+    const st = fs.statSync(f);
+    stamp = `${st.mtimeMs}:${st.size}:${st.ino}`;
   } catch (err) {
-    return { map, strict: !(err.code === 'ENOENT' && !storesStarted(ROOT, AGENTS_HOME)) };
+    return { map: new Map(), strict: !(err.code === 'ENOENT' && !storesStarted(ROOT, AGENTS_HOME)), jobs: false };
   }
-  if (!k.key || !verify(rec, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok) return { map, strict: true };
+  if (!k.key) return { map: new Map(), strict: true, jobs: false };
+  if (!lookMemo || lookMemo.stamp !== stamp || lookMemo.key !== k.key) {
+    let rec = null;
+    try {
+      rec = JSON.parse(fs.readFileSync(f, 'utf8'));
+    } catch {
+      // not JSON: can't be trusted
+    }
+    const ok = !!rec && verify(rec, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok;
+    const map = new Map();
+    if (ok) for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) map.set(name, n);
+    lookMemo = { stamp, key: k.key, ok, map, away: ok && Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0, jobs: ok && rec.jobs === true };
+  }
+  if (!lookMemo.ok) return { map: new Map(), strict: true, jobs: false };
   const note = readJson(awayFile(ROOT, AGENTS_HOME));
-  const away = Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0;
-  // (as the hub's awayNote: while an update is still on its way to another version the note waits, and a command keeps
-  // to the hub's numbers, or the running hub would set aside what it wrote)
-  const hold = updateHoldFor(ROOT);
-  const waits = hold && hold.to !== runningVersion(TOOL_ROOT);
-  if (!waits && note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === away + 1) return { map, strict: false };
-  for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) map.set(name, n);
-  return { map, strict: false };
+  if (note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === lookMemo.away + 1) {
+    // (as the hub's awayNote: while an update is still on its way to another version the note waits, and a command keeps
+    // to the hub's numbers, or the running hub would set aside what it wrote)
+    const hold = updateHoldFor(ROOT);
+    if (!(hold && hold.to !== runningVersion(TOOL_ROOT))) return { map: new Map(), strict: false, jobs: false };
+  }
+  return { map: lookMemo.map, strict: false, jobs: lookMemo.jobs };
 }
-const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
+const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}), ...(seenJobs ? { jobs: true } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
 // The migration (the design's "Going forward again"): before the owner's update or channel change moved this project to
 // a version that doesn't sign the stores, it left a signed note in the guard's folder (markAway in lib/sign.mjs). That
 // version wrote the stores without a good signature, so the hub that finds the note forgets its numbers and takes each
@@ -2607,6 +2648,7 @@ function awayNote() {
     return;
   }
   seenAway = note.n;
+  seenJobs = false; // (the older version wrote job records too: those there now are taken once more, jobsTick)
   seenMem.clear();
   adoptedSaid.clear();
   try {
@@ -2619,10 +2661,12 @@ function awayNote() {
 }
 // The hub's last good copy of a store, in the guard's folder: signed too (purpose `guard`) with the store's number, so
 // one written there by hand, or an older one put back, is never what the hub puts back. -> its content, or null
-const copyName = (file) => `guard:stores/${path.basename(file)}`;
+// (a job's record under its job's name: every job has a status.json)
+const copyName = (file) => (isJobRecord(file) ? `guard:stores/jobs/${path.basename(path.dirname(file))}/${path.basename(file)}` : `guard:stores/${path.basename(file)}`);
+const copyFile = (file) => (isJobRecord(file) ? path.join(path.dirname(storeCopyFile(ROOT, AGENTS_HOME, file)), 'jobs', path.basename(path.dirname(file)), path.basename(file)) : storeCopyFile(ROOT, AGENTS_HOME, file));
 function storeCopy(file, { seq } = {}) {
   const k = signingKey();
-  const raw = readJson(storeCopyFile(ROOT, AGENTS_HOME, file));
+  const raw = readJson(copyFile(file));
   if (!k.key || raw === null) return null;
   const v = verify(raw, { key: k.key, purpose: 'guard', name: copyName(file) });
   if (!v.ok || (seq !== undefined && v.seq !== seq)) return null;
@@ -2635,13 +2679,38 @@ function takeStore(file, seq, body) {
   seenSeqs().set(storeName(file), seq);
   try {
     // (0: the hub saw that there is none yet, so a copy from before the owner's new key isn't one to put back)
-    if (seq > 0) writeJson(storeCopyFile(ROOT, AGENTS_HOME, file), sign(bodyOf(body), { key: k.key, purpose: 'guard', name: copyName(file), by: 'hub', at: clockIso(), seq }));
-    else fs.rmSync(storeCopyFile(ROOT, AGENTS_HOME, file), { force: true });
-    writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
+    if (seq > 0) writeJson(copyFile(file), sign(bodyOf(body), { key: k.key, purpose: 'guard', name: copyName(file), by: 'hub', at: clockIso(), seq }));
+    else fs.rmSync(copyFile(file), { force: true });
+    if (!seenBatch) writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
     if (!storesStarted(ROOT, AGENTS_HOME)) markStores(ROOT, AGENTS_HOME);
   } catch (err) {
     log(`couldn't keep the hub's memory of ${rel(file)}: ${err.message}`);
   }
+}
+// The jobs that are there when the hub first signs job records (the first start of this version, or after the owner's
+// note that an older version ran here): each record is taken as it is and signed, once. From then on a job's record
+// the hub has no number for must be signed, or it is set aside: a status.json written by hand under a new job's name
+// is nobody's.
+function jobsTick() {
+  if (SIGNER !== 'hub' || !signingKey().key) return;
+  seenSeqs();
+  if (seenJobs || seenStrict) return;
+  seenBatch = true;
+  jobsAdopted = 0;
+  try {
+    for (const id of fs.existsSync(JOBS) ? fs.readdirSync(JOBS) : []) jobStatus(id);
+  } finally {
+    seenBatch = false;
+  }
+  if (!seenMem) return; // (the key changed under the look: the next one starts again)
+  seenJobs = true;
+  try {
+    writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(signingKey()));
+    if (!storesStarted(ROOT, AGENTS_HOME)) markStores(ROOT, AGENTS_HOME);
+  } catch (err) {
+    log(`couldn't keep the hub's memory of its jobs' records: ${err.message}`);
+  }
+  if (jobsAdopted) log(`${jobsAdopted} job record(s) taken as they are (written before the hub signed them); signed from now on`);
 }
 // Write a store, signed with the next number. With no key (it can't be had), written as before: nothing is signed then,
 // and Home says the key's problem.
@@ -2659,7 +2728,7 @@ function writeStore(file, body, { checked = false } = {}) {
   if (v.ok && Number.isSafeInteger(v.seq)) last = Math.max(last, v.seq);
   // (what the hub is about to write over isn't what it took: changed or deleted since it read it. Said like any other,
   // and the hub's own content goes on)
-  if (hub && entry !== undefined && !checked && !(v.ok && v.seq >= entry) && !(entry === 0 && now === null && !fs.existsSync(file))) {
+  if (hub && entry !== undefined && !checked && !asideNow.has(file) && !(v.ok && v.seq >= entry) && !(entry === 0 && now === null && !fs.existsSync(file))) {
     untraced({ file, kind: 'store', why: v.ok ? `it is an older copy: its number ${v.seq} is below ${entry}, the last the hub took` : v.why, what: `${storeWords(file)}; the hub's own is written over it` });
   }
   const seq = last + 1;
@@ -2687,11 +2756,14 @@ function readStore(file, { lock = '', locked = false } = {}) {
   }
   const copy = storeCopy(file, entry !== undefined ? { seq: entry } : {});
   // (not the hub: a store the hub never took is as it is, like the hub will take it; else the hub's copy, or none)
-  if (!hub) return entry === undefined && !look.strict ? bodyOf(raw) : copy;
+  // (a job's record the hub has no number for, once the hub took the jobs that were there: only a signed one)
+  const fresh = entry === undefined && !look.strict && !(isJobRecord(file) && look.jobs);
+  if (!hub) return fresh ? bodyOf(raw) : copy;
   const none = raw === null && !fs.existsSync(file);
   if (none && entry === 0) return null; // (there was none, and there is none)
+  if (none && entry === undefined && isJobRecord(file)) return null; // (a job's folder with no record yet: nothing to remember)
   if (lock && !locked) return withFileLock(lock, () => readStore(file, { lock, locked: true }));
-  if (entry === undefined && !seenStrict) {
+  if (fresh) {
     // never taken. None there: remembered as none (0), so one that appears unsigned later isn't taken as it is
     if (none) {
       takeStore(file, 0, null);
@@ -2699,7 +2771,8 @@ function readStore(file, { lock = '', locked = false } = {}) {
     }
     // one there: as it is (written before stores were signed, or before the owner's new key), signed from now on
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return raw;
-    if (!adoptedSaid.has(name)) {
+    if (isJobRecord(file)) jobsAdopted++; // (said once for them all: jobsTick)
+    else if (!adoptedSaid.has(name)) {
       adoptedSaid.add(name);
       log(`${rel(file)}: taken as it is (written before the hub signed it); signed from now on`);
     }
@@ -2708,7 +2781,18 @@ function readStore(file, { lock = '', locked = false } = {}) {
   }
   if (entry === undefined && none) return null; // (the hub's memory couldn't be trusted, and there is no store: none)
   const why = v.ok ? `it is an older copy: its number ${v.seq} is below ${entry}, the last the hub took` : v.why;
-  untraced({ file, kind: 'store', why, what: `${storeWords(file)}${copy === null ? '' : '; the last one the hub took is put back'}` });
+  // (setting a job's record aside notes it on the running tasks' own records, which reads them: a read of this one
+  // meanwhile is the hub's copy, and what is written on it then stands)
+  if (asideNow.has(file)) return copy;
+  asideNow.add(file);
+  try {
+    untraced({ file, kind: 'store', why, what: `${storeWords(file)}${copy === null ? '' : '; the last one the hub took is put back'}` });
+  } finally {
+    asideNow.delete(file);
+  }
+  const since = readJson(file);
+  const sv = since === null ? { ok: false } : verify(since, { key: k.key, purpose: 'state', name });
+  if (sv.ok && Number.isSafeInteger(sv.seq) && seenSeqs().get(name) === sv.seq) return bodyOf(since);
   if (copy === null) {
     // (nothing good to put back: there is none now, remembered as such, so this is said once and not at every look)
     takeStore(file, 0, null);
@@ -7744,6 +7828,7 @@ async function cmdRun(argv) {
       // a worker starts (lib/guard.mjs)
       guardTick();
       refreshConfig(); // a new team takes the next round and the next task
+      jobsTick(); // (job records are signed: those there at the first look are taken as they are, once)
       await pollJobs();
       await flushOutbox();
       securityTick();
@@ -8391,7 +8476,7 @@ async function cmdBridgeTest(argv) {
       } catch {
         // nothing to clean
       }
-      fs.rmSync(jobDir(id), { recursive: true, force: true });
+      removeJob(id);
     }
     cmdDispatch([id, ...(profile.name ? ['--profile', profile.name] : ['--engine', name]), '--timeout', String(timeout)]);
   }
@@ -8472,7 +8557,7 @@ async function cmdBridgeTest(argv) {
   }
   for (const id of ids) {
     deleteTaskBranch(id, true);
-    fs.rmSync(jobDir(id), { recursive: true, force: true });
+    removeJob(id);
     fs.rmSync(path.join(TASKS, `${id}.md`), { force: true });
   }
   fs.rmSync(remoteDir, { recursive: true, force: true });

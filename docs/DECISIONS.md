@@ -2238,6 +2238,14 @@ One entry each: date, decision, why, alternatives.
   Readers outside the hub check no number: they change nothing, and giving them the memory would mean a second writer
   for it. Alternative: keep the number inside the guard's folder only and leave the files unsigned with a hash (a
   command's write, coming in 2B-1b3, could then never be told from a worker's).
+- 2026-12-03 — **A job's status is put back, not stopped; and a new job's record must be signed** (FR-017 part 2B,
+  2B-1b6). The design's table said a bad job record stops that job. Built instead as the other stores: the hub's last
+  good copy is put back, because a running task whose record was written over should go on and end with its honest
+  state, and a stopped one would be a way to stop any task by writing a file. What differs from the other stores is
+  the first look: a store with one name is "never seen" once, but job names are new for ever, so after the hub's
+  first look at the jobs that are there (kept as `jobs: true` in its memory) an unsigned record under a name it has
+  no number for is set aside. Alternative: no memory per job, only a signature: an older signed record put back (the
+  "done" of an attempt before a retry) would then pass.
 - 2026-12-03 — **`settings.json` is one signed store, the hub's own notes included** (FR-017 part 2B, 2B-1b4). The file
   mixes the owner's switches (autopilot, what was marked seen) with what the hub notes for itself (held slots, the
   holds, the day's report). Signing it whole, through the same check as the cards and under the lock it already had,

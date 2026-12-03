@@ -482,7 +482,7 @@ test("a worker that doesn't start ends its attempt within a minute as a setup pr
     const at = new Date(Date.now() - 90_000).toISOString();
     fs.mkdirSync(path.dirname(p.jobFile(id, 'job.json')), { recursive: true });
     fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
-    fs.writeFileSync(p.jobFile(id, 'status.json'), JSON.stringify({ id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, startedAt: at, launch: { mode: 'background', token: 'gone', at } }));
+    writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, startedAt: at, launch: { mode: 'background', token: 'gone', at } });
     const r = p.runUntilIdle();
     const s = p.status(id);
     assert.deepEqual([s.state, s.notStarted], ['error', true], r.out);
@@ -552,7 +552,7 @@ test('a worker whose processes are gone without a report was stopped from outsid
     const at = new Date(Date.now() - 120_000).toISOString();
     fs.mkdirSync(path.dirname(p.jobFile(id, 'job.json')), { recursive: true });
     fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
-    fs.writeFileSync(p.jobFile(id, 'status.json'), JSON.stringify({ id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } }));
+    writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } });
     fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ pid: gone(), enginePid: gone(), startedAt: at }));
     const r = p.runUntilIdle();
     const s = p.status(id);
@@ -597,7 +597,7 @@ function fakeRunning(p, id, slot, run) {
   fs.rmSync(p.state('queue', `${id}.json`));
   const at = new Date(Date.now() - 120_000).toISOString();
   fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
-  fs.writeFileSync(p.jobFile(id, 'status.json'), JSON.stringify({ id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } }));
+  writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } });
   fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ startedAt: at, ...run }));
 }
 // A program that runs two minutes, as an engine or another program; a pid that nothing has any more
@@ -1031,7 +1031,7 @@ test('a check or git job that was running when the hub stopped is marked lost at
   const p = makeProject();
   try {
     fs.mkdirSync(p.state('jobs', 'commit-x'), { recursive: true });
-    fs.writeFileSync(p.jobFile('commit-x', 'status.json'), JSON.stringify({ id: 'commit-x', type: 'git', state: 'running' }));
+    writeSignedStore(p, 'jobs/commit-x/status.json', { id: 'commit-x', type: 'git', state: 'running' });
     p.runUntilIdle();
     assert.equal(p.status('commit-x').state, 'lost');
     assert.match(p.status('commit-x').error, /the hub stopped while it ran/);
@@ -1077,8 +1077,8 @@ test('an interactive orchestrator that stopped with finished jobs to review gets
     p.spec('M1-01-ok', fileExists('ok.mjs'));
     p.hub(['dispatch', 'M1-01-ok']);
     p.runUntilIdle();
-    const f = p.jobFile('M1-01-ok', 'status.json');
-    fs.writeFileSync(f, JSON.stringify({ ...p.status('M1-01-ok'), finishedAt: new Date(Date.now() - 20 * 60_000).toISOString() }));
+    // (a job's record is signed since FR-017 part 2B, 2B-1b6: one written by hand would be set aside)
+    writeSignedStore(p, 'jobs/M1-01-ok/status.json', { ...p.status('M1-01-ok'), finishedAt: new Date(Date.now() - 20 * 60_000).toISOString() });
     fs.writeFileSync(p.state('orchestrator.json'), JSON.stringify({ mode: 'interactive', pid: process.pid, startedAt: new Date().toISOString() }));
     const r = p.runUntilIdle();
     assert.match(r.out, /\[notify\] NTFY_TOPIC not set, skipped: proj: the orchestrator stopped/);

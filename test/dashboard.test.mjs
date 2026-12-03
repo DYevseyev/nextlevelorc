@@ -779,7 +779,7 @@ test('Home and Team (M9): what needs the owner with the next action, autopilot w
     fs.writeFileSync(path.join(p.env.HOME, '.codex', 'config.toml'), 'model = "gpt-6"\nmodel_reasoning_effort = "high"\n');
     // A task on its fourth attempt, waiting for review
     fs.mkdirSync(p.state('jobs', 'M9-04-gateway'), { recursive: true });
-    fs.writeFileSync(p.jobFile('M9-04-gateway', 'status.json'), JSON.stringify({ id: 'M9-04-gateway', type: 'task', kind: 'code', engine: 'agy', state: 'failed', attempt: 4, acked: false, finishedAt: new Date().toISOString() }));
+    writeSignedStore(p, 'jobs/M9-04-gateway/status.json', { id: 'M9-04-gateway', type: 'task', kind: 'code', engine: 'agy', state: 'failed', attempt: 4, acked: false, finishedAt: new Date().toISOString() });
     ui = await startUi(p, { NEXTLEVEL_WORKER_WINDOW: undefined }); // (the tests set it, and it wins over nextlevel.json)
     live = feed(ui);
     const api = client(ui);
