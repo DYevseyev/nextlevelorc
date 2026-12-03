@@ -17,14 +17,14 @@ import { guardDir, projectKey } from './guard.mjs';
 export const SIG_V = 1;
 export const KEY_BYTES = 32;
 const BY = new Set(['owner', 'orchestrator', 'dashboard', 'hub']);
-const PURPOSES = new Set(['requests', 'state', 'guard']);
+const PURPOSES = new Set(['requests', 'state', 'guard', 'home']); // (`home`: the PC's files, with the PC's key: lib/pcfiles.mjs)
 
 export const keysDir = (home) => path.join(home, '.nextlevel', 'keys');
 export const keyFile = (root, home) => path.join(keysDir(home), `${projectKey(root)}.key`);
 // The marker beside the guard's records: the key's hash since it was made. Once it is there a missing or changed key is
 // never made again by itself (a worker that deleted the key must not get a fresh one its own files then match)
 export const markerFile = (root, home) => path.join(guardDir(root, home), 'signing.json');
-const keyHash = (key) => createHash('sha256').update(key).digest('hex').slice(0, 16);
+export const keyHash = (key) => createHash('sha256').update(key).digest('hex').slice(0, 16);
 // The hub's record of the requests it acted on (signed with the key's `guard` purpose), started empty with each new key:
 // once a key is there, the record missing means it was deleted, which the hub doesn't take as "nothing acted on yet"
 export const actedFile = (root, home) => path.join(guardDir(root, home), 'acted.json');
@@ -111,7 +111,7 @@ export function markStores(root, home) {
   fs.renameSync(tmp, mf);
 }
 
-function readKey(file) {
+export function readKey(file) {
   try {
     const text = fs.readFileSync(file, 'utf8').trim();
     return /^[0-9a-f]{64}$/.test(text) ? Buffer.from(text, 'hex') : 'bad';
@@ -119,7 +119,7 @@ function readKey(file) {
     return err.code === 'ENOENT' ? null : 'bad';
   }
 }
-function readMarker(file) {
+export function readMarker(file) {
   try {
     const m = JSON.parse(fs.readFileSync(file, 'utf8'));
     return m && typeof m === 'object' && /^[0-9a-f]{16}$/.test(m.keyHash || '') ? m : 'bad';
@@ -130,7 +130,7 @@ function readMarker(file) {
 // A file of its own, written once (`wx`: never through a link someone put there first, never over another's key)
 // Whole from its first moment: written beside it, then linked into place (a link fails when the name is taken, as `wx`
 // does), so no reader sees it empty. Where the file system has no hard links: created and written, as before.
-function writeOnce(file, text) {
+export function writeOnce(file, text) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString('hex')}.new`;
   fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 });

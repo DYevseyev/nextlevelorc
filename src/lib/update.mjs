@@ -26,6 +26,7 @@ import { TOOL_ROOT } from './project.mjs';
 import { FETCH_ARGS, isReleaseName, judgeTags, newerReleases, readSeen, recordSeen } from './releases.mjs';
 import { agentSession, ownerOnly } from './session.mjs';
 import { STORES_SIGNED, markAway, storesLevelOf } from './sign.mjs';
+import { markPcAway } from './pcfiles.mjs';
 import { agentsHome } from './ancestry.mjs';
 import { addVersion, candidateName, channelOf, maintenanceOff, readChannels, readVersions, runningVersion, setChannel, versionFor, versionPath } from './versions.mjs';
 import { branchNameProblem } from './push.mjs';
@@ -412,6 +413,12 @@ export function cmdChannel(args, { root }) {
       if (level < STORES_SIGNED) markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: name, level });
     } catch {
       // the hub then sets the stores aside and puts its last ones back, and says so on Home
+    }
+    try {
+      // (and it writes versions.json and channels.json unsigned: the PC's note, lib/pcfiles.mjs)
+      if (name) markPcAway(name, versionPath(name));
+    } catch {
+      // the next signing writer then stops at the unsigned file and says the repair
     }
   };
   if (what === 'release') {

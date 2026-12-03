@@ -377,3 +377,47 @@ test("a version run from its own folder puts its command first on PATH and its n
     t.p.cleanup();
   }
 });
+
+test("versions.json and channels.json are signed (FR-017 part 2B, 2B-1b10): a line written by hand stops the next channel change, the launcher warns, the doctor fails, and the installer shows it and takes it as it is", () => {
+  const t = installed();
+  try {
+    t.label('one');
+    t.gh.release('v0.1.0');
+    assert.equal(t.install().code, 0);
+    t.label('two');
+    t.gh.release('v0.2.0');
+    assert.equal(t.run(['channel', 'pin', 'v0.1.0']).code, 0);
+    const channels = path.join(t.base, 'channels.json');
+    const signed = JSON.parse(fs.readFileSync(channels, 'utf8'));
+    assert.ok(signed.sig?.mac && t.versionsJson().sig?.mac, 'both files are signed');
+    assert.ok(fs.existsSync(path.join(t.base, 'keys', 'pc.key')) && fs.existsSync(path.join(t.base, 'keys', 'pc.json')));
+    assert.ok(!fs.existsSync(path.join(t.base, 'keys', 'pc-away.json')), 'every version here signs: no note');
+    assert.doesNotMatch(t.run(['version']).out, /wasn't written by nextlevel/);
+    // by hand: the same line, with no signature
+    const forged = JSON.stringify({ protocol: 1, projects: signed.projects });
+    fs.writeFileSync(channels, forged);
+    const v = t.run(['version']);
+    assert.equal(v.code, 0, 'the launcher only warns');
+    assert.match(v.out, /channels\.json \(which nextlevel each project runs\) wasn't written by nextlevel/);
+    const refused = t.run(['channel', 'release']);
+    assert.equal(refused.code, 1, refused.out);
+    assert.match(refused.out, /channels\.json wasn't written by nextlevel \(it has no signature\), so nextlevel doesn't build on it or sign it: nothing was changed/);
+    assert.equal(fs.readFileSync(channels, 'utf8'), forged);
+    // (the launcher's warning goes to stderr, after the doctor's JSON: read the JSON alone)
+    const out = t.run(['doctor', '--json']).out;
+    const row = JSON.parse(out.slice(0, out.lastIndexOf('}') + 1)).results.find((r) => r.id === 'pc.key');
+    assert.equal(row.ok, false, JSON.stringify(row));
+    assert.match(row.detail, /channels\.json \(which nextlevel each project runs\) wasn't written by nextlevel: it has no signature/);
+    // the installer, in the owner's window: what the files say, then signed as they are
+    const again = t.install();
+    assert.equal(again.code, 0, again.out);
+    assert.match(again.out, /channels\.json in .* wasn't written by nextlevel \(it has no signature\)\. What they say now:/);
+    assert.match(again.out, /: pinned to v0\.1\.0/);
+    assert.match(again.out, /Taken as they are and signed\./);
+    assert.ok(JSON.parse(fs.readFileSync(channels, 'utf8')).sig?.mac);
+    assert.doesNotMatch(t.run(['version']).out, /wasn't written by nextlevel/);
+    assert.equal(t.run(['channel', 'release']).code, 0);
+  } finally {
+    t.p.cleanup();
+  }
+});

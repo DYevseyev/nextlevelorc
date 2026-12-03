@@ -27,6 +27,8 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { homeDir, userState } from './home.mjs';
+import { PC_FILES, pcFileState, pcFilesSay, repairPcFiles } from './pcfiles.mjs';
+import { agentSession } from './session.mjs';
 import { FETCH_ARGS, isReleaseName, judgeTags, leaveSeen, readSeen, recordSeen } from './releases.mjs';
 import { addVersion, launcherFile, maintenanceOff, readVersions, runningVersion, updateVersions } from './versions.mjs';
 import { runQuiet } from './proc.mjs';
@@ -252,6 +254,22 @@ export async function installCommand({ toolRoot = TOOL_ROOT, say = (m) => consol
     } catch (err) {
       say(`Couldn't note the move from ${moved.from}: ${err.message}.`);
       return 1;
+    }
+  }
+  // The PC's files (versions.json, channels.json: lib/pcfiles.mjs): one that nextlevel didn't sign, or a signing key that
+  // is gone, is the installer's to set right, in the owner's window: it says what the files say, then signs them as
+  // they are. Never in an agent's session: the install then stops at the file, below.
+  if (!agentSession()) {
+    try {
+      const failing = PC_FILES.map((n) => ({ n, ...pcFileState(n) })).filter((f) => f.state === 'failed' || f.state === 'key');
+      if (failing.length) {
+        say(`${failing.map((f) => f.n).join(' and ')} in ${homeDir()} ${failing.length === 1 ? "wasn't" : "weren't"} written by nextlevel (${failing[0].why}). What they say now:`);
+        for (const l of pcFilesSay()) say(`  ${l}`);
+        const r = repairPcFiles();
+        say(`Taken as they are and signed${r.key === 'new' ? ', with a new signing key for this PC' : ''}. If a line above isn't what you chose, change it with nextlevel channel in that project's folder.`);
+      }
+    } catch (err) {
+      say(`(Couldn't check the files that say which nextlevel each project runs: ${err.message}.)`);
     }
   }
   let rel;

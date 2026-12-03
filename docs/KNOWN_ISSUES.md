@@ -1152,8 +1152,19 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
 - **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
-  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
-  scan and tester requests. Since 2B-1b9 the stop requests (`hub-stop.json`, `ui-stop.json`) and `ui-open.json` are
+  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor
+  scan and tester requests. `channels.json` and `versions.json` are signed since 2B-1b10 (next point).
+- **Which nextlevel a project runs is signed, and only reported.** `versions.json` and `channels.json` carry a
+  signature made with a key for the PC (`keys/pc.key` in the nextlevel folder) since 2B-1b10. A line written there by
+  hand (a project pinned to a release from before these checks, which would turn them all off for it) makes the file
+  fail: no nextlevel command builds on it or signs it, the `nextlevel` command prints a warning, and the doctor's
+  `pc.key` fails. The launcher does not refuse yet, and the hub does not yet put it on Home: both come next, the
+  launcher's refusal one release later. Limits: while a project still runs a nextlevel from before this step (the
+  release channel on an older release, an older pin), that version writes the files unsigned, and the owner's signed
+  note (`keys/pc-away.json`, left by your update or channel change) makes that expected for the whole PC; for as long
+  as it stands, a line written by hand isn't told from that version's, and a signing writer signs what it finds. The
+  launcher has no memory, so a signed older copy of both files put back passes. An agent running as you can read the
+  key (as for the project's key, above). Since 2B-1b9 the stop requests (`hub-stop.json`, `ui-stop.json`) and `ui-open.json` are
   signed too: each names the process it is for (its pid and start time) and is taken once, one written by hand is set
   aside on the card, and a signed copy put back for another process is dropped with a line in `hub.log`. Two limits:
   a hub whose key can't be had takes a stop as it is (stopping gives nobody anything, and you must be able to stop

@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJsonFile, updateJsonFile } from './filelock.mjs';
 import { homeDir } from './home.mjs';
+import { updatePcFile } from './pcfiles.mjs';
 import { branchNameProblem } from './push.mjs';
 import { RELEASE_NAME } from './releases.mjs';
 
@@ -63,7 +64,9 @@ export function readVersions(file = versionsFile()) {
     installed,
   };
 }
-export const updateVersions = (fn, file = versionsFile()) => updateJsonFile(file, (cur) => ({ ...cur, ...fn(readVersions(file)), protocol: PROTOCOL }), {});
+// (signed with the PC's key, 2B-1b10: lib/pcfiles.mjs. A file given by name, a test's, is written as before)
+export const updateVersions = (fn, file = versionsFile()) => (file === versionsFile() ? updatePcFile : plainUpdate)(file, (cur) => ({ ...cur, ...fn(readVersions(file)), protocol: PROTOCOL }));
+const plainUpdate = (file, fn) => updateJsonFile(file, fn, {});
 
 // ---------- channels.json ----------
 export function readChannels(file = channelsFile()) {
@@ -84,16 +87,12 @@ export const channelOf = (root, channels = readChannels()) => channels.projects[
 // `entry` null: back to the release channel (the entry goes)
 export function setChannel(root, entry, file = channelsFile()) {
   const key = projectKey(root);
-  return updateJsonFile(
-    file,
-    (cur) => {
-      const projects = isObj(cur?.projects) ? { ...cur.projects } : {};
-      if (entry) projects[key] = { ...entry, setAt: new Date().toISOString() };
-      else delete projects[key];
-      return { ...cur, protocol: PROTOCOL, projects };
-    },
-    {},
-  );
+  return (file === channelsFile() ? updatePcFile : plainUpdate)(file, (cur) => {
+    const projects = isObj(cur?.projects) ? { ...cur.projects } : {};
+    if (entry) projects[key] = { ...entry, setAt: new Date().toISOString() };
+    else delete projects[key];
+    return { ...cur, protocol: PROTOCOL, projects };
+  });
 }
 
 // ---------- which version ----------

@@ -33,6 +33,12 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   `startNotice`; `updateBlocker` for the fixes). `src/lib/releases.mjs` — which tags are releases and their notes
   (pure, but the git and store callers; `releases.json`: every release tag seen, to refuse a moved one).
   `src/lib/versions.mjs` — version folders, `versions.json`, `channels.json`, the project key, git's housekeeping off.
+  `src/lib/pcfiles.mjs` — the PC's files signed (FR-017 part 2B, 2B-1b10): the PC's key (`keys/pc.key`, its record
+  `keys/pc.json`), `updatePcFile` (the one writer of `versions.json` and `channels.json`: signed with the next number,
+  never over a file that fails its check), the owner's note that an older nextlevel writes them unsigned
+  (`keys/pc-away.json`: `markPcAway`, `pcAwayStanding`), `repairPcFiles` (the installer's and the doctor's `pc.key`
+  fix: the files shown, then signed as they are); the launcher has its own copy of the check and only warns
+  (`pcWarning`); `test/pcfiles.test.mjs`, and through the installed command in `test/update.test.mjs`.
   `src/lib/home.mjs` — `~/.nextlevel` (or `NEXTLEVEL_HOME`) and `state.json`. `scripts/trial.mjs` — a trial install
   for a manual check (dev tooling).
 - `src/hub.mjs` — hub commands + loop (menu, doctor, dispatch/retry/verify/push/notify/wakeup/wait/status/

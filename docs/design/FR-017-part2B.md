@@ -348,8 +348,25 @@ As built (2B-1b9, the asks of a running process): `hub-stop.json`, `ui-stop.json
 - A Go back to a version that writes its stops unsigned: that update's stop (`by: "update"`, no `sig`) is taken while
   the owner's signed note stands (`awayStanding` in `src/lib/sign.mjs`), which this version's prepare leaves because
   the older version's number is lower.
-Next (2B-1b10 on): scan and tester requests; then the PC's files and the launcher's check, after a design note on
-their migration (a version that writes `versions.json` and `channels.json` unsigned must never lock out the command).
+As built (2B-1b10, the PC's files; `src/lib/pcfiles.mjs`): `versions.json` and `channels.json`, signed and reported.
+The launcher's refusal is a later step (DECISIONS).
+- The PC's key, `keys/pc.key` in the nextlevel folder, with its record `keys/pc.json` (signed with the key) written
+  last, after both files were signed as they are, once, under a lock on the key's file. A key without its record is a
+  problem for the owner's repair, never a fresh start. Purpose `home`, names `home:versions.json` and `home:channels.json`, a rising `seq`.
+- `updatePcFile` is the one writer (`updateVersions`, `setChannel`). A file that fails with no note standing is never
+  built on or signed: the command stops with the repair. A stale `sig` an older writer kept counts as failed, and the
+  next number is taken only from a signature that verifies.
+- The owner's note, `keys/pc-away.json` (signed, numbered): written by the updater's prepare and `nextlevel channel`
+  before a project moves to a version that signs less (`PC_SIGNED`, read from its folder), and when the key is made or
+  repaired while the release or a channel names one. While it stands an unsigned file is expected and a signing writer
+  signs what it finds. It goes at the first signed write after which no named version signs less; its number is then
+  kept as used in `keys/pc.json`.
+- The repair, in the owner's window only: the installer and `nextlevel doctor --fix pc.key` show what the files say
+  and sign them as they are, with a new key when the old one is gone.
+- The launcher has its own copy of the check (`verified`, `pcWarning` in `src/launch.mjs`; `test/pcfiles.test.mjs`
+  holds it to `src/lib/sign.mjs`) and prints one line on stderr; it never stops for it.
+Next: the hub's report (its signed memory of the files' numbers and of its own project's line: a card, and a hold when
+that line changes in a failing file); `update/hold.json`; scan and tester requests; then the launcher refuses.
 
 ### 3.3 The owner's own commands and the orchestrator's
 

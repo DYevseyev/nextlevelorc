@@ -37,6 +37,7 @@
 //   profiles           the profiles the roles use: [{ role, fallback, name, engine, account, model }]
 //   sandbox            null, or { name, signs } inside Codex's sandbox (lib/sandbox.mjs): it hides the owner's
 //                      sign-ins, programs and network, so the runner doesn't trust most failures there
+import { PC_FILES, pcFileState, pcFilesSay, pcKey, repairPcFiles } from '../lib/pcfiles.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -162,6 +163,15 @@ export function makeContext({ root = null, problem = '', config, configInfo, sta
     userState: userState(),
     hubAlive,
     // the key nextlevel signs requests with (FR-017 part 2B, 2B-1b: lib/sign.mjs), where the hub reads it
+    // the PC's key and the two files it signs (2B-1b10: lib/pcfiles.mjs)
+    pc: {
+      look: () => {
+        const key = pcKey();
+        return { key: key.key ? { key: true } : key, files: PC_FILES.map((name) => ({ name, ...pcFileState(name, key) })) };
+      },
+      say: () => pcFilesSay(),
+      repair: () => repairPcFiles(),
+    },
     signing: {
       look: () => projectSigningKey(root, { home: agentsHome({ toolRoot: TOOL_ROOT }) }),
       renew: () => newSigningKey(root, { home: agentsHome({ toolRoot: TOOL_ROOT }) }),
