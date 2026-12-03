@@ -1172,6 +1172,11 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   an earlier time, with the stores of that time, isn't told apart (layer 2 keeps agents out of that folder). The same
   for the hub's memory copied together with a waiting note that an older version ran here: put back later, both, they
   make the hub take hand-written stores as they are, with a line in hub.log and no card.
+- **With the signing key gone** (deleted though the project had one, unreadable, or not the recorded one) the stores
+  can't be checked and are read as they are. Requests aren't acted on then, and since 2B-1b5 no autopilot round starts
+  either, whatever `settings.json` says: Home says what it waits for, and `nextlevel doctor --fix state.key` in your
+  own PowerShell window sets it right. What a hand-written store shows meanwhile (a note, a closed task, a hold taken
+  out) is shown, not acted on by a round or a task.
 - **`settings.json` set aside takes the hub's own notes with it.** The file holds autopilot's switch and also what the
   hub notes for itself (a held slot, a hold on Antigravity tasks, the day the report went out). When one written by
   hand is set aside, all of it goes back to the hub's last good copy, a moment older at most. The doctor's

@@ -297,7 +297,11 @@ write. `STORES_SIGNED` is 3.
 - So autopilot turned on by hand, a card marked seen by hand or a hold taken out by hand is set aside, said on Home's
   card, and the hub's last one comes back. The first hub of this step takes the file as the last version left it, once.
 - Not yet: job records, process records, the guard's records.
-Next (2B-1b5 on): the job records (raising `STORES_SIGNED`), the PC's files and the launcher's
+As built (2B-1b5, the key gone): with no key the stores are read as they are (nothing can be checked, and replacing
+them with nothing would lose the owner's cards and closures to a key file's deletion). Requests were already held
+then; now autopilot's rounds are too (`keyHold` before `startRound`, held like the lock test's: no round, no fuse), so
+a deleted key plus a hand-written `"autopilot": true` starts nothing.
+Next (2B-1b6 on): the job records (raising `STORES_SIGNED`), the PC's files and the launcher's
 check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's

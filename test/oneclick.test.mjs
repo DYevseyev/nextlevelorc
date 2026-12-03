@@ -255,7 +255,8 @@ test('a failing step pauses the update and says so; Update without the backup go
     assert.equal(paused.changed, false);
     assert.equal(t.versions().release, 'v0.1.0', 'nothing changed');
     assert.equal(t.hub().pid, old, 'the hub was never stopped');
-    assert.match(read(t.p.state('logs', 'hub.log')) + read(path.join(t.base, 'update', t.current().id, 'update.log')), /paused at backup/);
+    // (the updater writes its status before this line of its log: wait for the line itself)
+    await waitUntil('the pause in the log', () => /paused at backup/.test(read(t.p.state('logs', 'hub.log')) + read(path.join(t.base, 'update', t.current().id, 'update.log'))), 30_000);
 
     // Update without the backup: the update goes on, and the dashboard stops and opens again on the new version
     assert.equal((await api.post('/api/update', { action: 'skip-backup', id: t.current().id })).status, 200);
