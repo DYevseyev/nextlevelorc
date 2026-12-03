@@ -473,7 +473,20 @@ function removeJob(id) {
   for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (!RECORD_LEVEL[f]) fs.rmSync(path.join(d, f), { recursive: true, force: true });
   const removed = now();
   writeStore(statusFile(id), { id, removed });
-  if (fs.existsSync(jobFile(id)) || seenLook().map.has(storeName(jobFile(id)))) writeStore(jobFile(id), { id, removed });
+  for (const f of [jobFile(id), runFile(id)]) if (fs.existsSync(f) || seenLook().map.has(storeName(f))) writeStore(f, { id, removed });
+}
+// A worker's run (jobs/<id>/run.json: its process, its engine's, how it ended), written by the process the hub starts
+// for the attempt and signed like the job's state (2B-1b8): the hub stops processes by what it says. None while it has
+// no process: before a new attempt the hub writes one that only says it waits, so the attempt before can't be put back.
+const runFile = (id) => path.join(jobDir(id), 'run.json');
+const jobRun = (id) => {
+  const r = readStore(runFile(id));
+  return r && typeof r === 'object' && !Array.isArray(r) && !r.removed && Number.isInteger(r.pid) ? r : null;
+};
+const writeJobRun = (id, run) => writeStore(runFile(id), run);
+function resetRun(id, attempt) {
+  jobRun(id); // (read first: one written by hand where the hub has no number yet is set aside and said, not just replaced)
+  if (fs.existsSync(runFile(id)) || seenLook().map.has(storeName(runFile(id)))) writeJobRun(id, { id, attempt, waiting: now() });
 }
 // What a job runs (jobs/<id>/job.json: the task, its engine and arguments, a check's command, a git job's operation):
 // the hub's to write, signed like the job's state (2B-1b7). The worker's own process and every command read it checked.
@@ -1855,7 +1868,7 @@ async function startTask(queuedJob) {
   // The report is this attempt's or none: the one before goes aside (RESULT.attempt-<n>.md), else a new attempt
   // that wrote none showed it as its own, status line and all (FR-010: attempt 2's report for a failed attempt 3)
   archiveReport(d, jobStatus(job.id)?.logAttempt || job.attempt - 1);
-  fs.rmSync(path.join(d, 'run.json'), { force: true });
+  resetRun(job.id, job.attempt);
   fs.rmSync(path.join(d, 'verify.log'), { force: true });
   fs.rmSync(path.join(d, 'unresolved.diff'), { force: true });
   dequeue(job);
@@ -1994,7 +2007,7 @@ function agentsTick() {
   if (stale.length) forgetAgents((a) => stale.some((x) => x.pid === a.pid && x.at === a.at));
   for (const [id, s] of live) {
     if (s.state !== 'running' || rec.agents.some((a) => a.kind === 'worker' && a.task === id)) continue;
-    const run = readJson(path.join(jobDir(id), 'run.json'));
+    const run = jobRun(id);
     if (Number.isInteger(run?.pid) && !run.endedAt && alive(run.pid)) recordAgent({ pid: run.pid, kind: 'worker', task: id, from: 'run.json' });
   }
 }
@@ -2046,15 +2059,15 @@ function launchWorker(n, job, profile, { wt, env }, mode = launchMode(profile), 
 // there (exit 3: it found no console to give the engine), or no run.json after START_WAIT_MS, means it didn't start. A
 // window's `cmd start` ends at once, so there only the time counts.
 function watchStart(n, job, profile, launch, { child, mode, token }) {
-  const runFile = path.join(jobDir(job.id), 'run.json');
+  const began = () => !!jobRun(job.id);
   const settle = (why, noConsole = false) => {
     clearTimeout(timer);
-    if (why && !fs.existsSync(runFile)) didntStart(n, job, profile, launch, { mode, token }, why, noConsole);
+    if (why && !began()) didntStart(n, job, profile, launch, { mode, token }, why, noConsole);
   };
   const timer = setTimeout(() => settle(`no sign of the worker ${START_WAIT_MS / 1000} s after it was started`), START_WAIT_MS);
   timer.unref();
   child?.on('error', (err) => settle(err.message));
-  if (!windowed(mode)) child?.on('exit', (code, signal) => settle(fs.existsSync(runFile) ? '' : endedBeforeStart(code, signal), code === NO_CONSOLE_EXIT));
+  if (!windowed(mode)) child?.on('exit', (code, signal) => settle(began() ? '' : endedBeforeStart(code, signal), code === NO_CONSOLE_EXIT));
 }
 
 // A worker's process that found no console to give its engine (the console with no window doesn't start on this PC) is
@@ -2063,7 +2076,7 @@ function watchStart(n, job, profile, launch, { child, mode, token }) {
 // that is still the job's: a later one, or a finished job, is left alone.
 function didntStart(n, job, profile, launch, { mode, token }, why, noConsole = false) {
   const s = jobStatus(job.id);
-  if (s?.state !== 'running' || s.launch?.token !== token || fs.existsSync(path.join(jobDir(job.id), 'run.json'))) return;
+  if (s?.state !== 'running' || s.launch?.token !== token || jobRun(job.id)) return;
   if (mode === 'console' && noConsole) {
     rememberConsoleFailure(why);
     log(`${job.id}: the console with no window didn't start (${why}); it starts again in a window of its own`);
@@ -2313,7 +2326,7 @@ async function finishTask(id, reason = '', extra = {}) {
   const s = jobStatus(id);
   const d = jobDir(id);
   const job = jobSpec(id) || {};
-  const run = readJson(path.join(d, 'run.json')) || {};
+  const run = jobRun(id) || {};
   const wt = slotPath(s.slot);
   setStatus(id, { state: 'verifying' });
   // The report is where the prompt said; a worker following an older WORKER.md may use the other name.
@@ -2544,7 +2557,9 @@ const storeWords = (file) =>
           : file === SETTINGS
             ? "the hub's switches and holds (settings.json: autopilot's switch among them)"
             : isJobRecord(file)
-              ? path.basename(file) === 'job.json'
+              ? path.basename(file) === 'run.json'
+                ? `the record of job ${path.basename(path.dirname(file))}'s worker (run.json: its processes and how it ended, as its own run wrote them)`
+                : path.basename(file) === 'job.json'
                 ? `what job ${path.basename(path.dirname(file))} runs (job.json: its task, engine, arguments or command, as the hub wrote them)`
                 : `the record of job ${path.basename(path.dirname(file))} (${path.basename(file)}: its state, as the hub verified it)`
               : `the hub's ${path.basename(file)}`;
@@ -2552,8 +2567,8 @@ const storeWords = (file) =>
 // does for a store with one name: once the hub has taken the jobs that were there (seenJobs, kept in seen.json), a
 // record it has no number for counts only when it is signed.
 // (seen.json's `jobs` says how far that went: true, status.json (2B-1b6); 2, job.json too (2B-1b7))
-const RECORD_LEVEL = { 'status.json': 1, 'job.json': 2 };
-const JOBS_LEVEL = 2;
+const RECORD_LEVEL = { 'status.json': 1, 'job.json': 2, 'run.json': 3 };
+const JOBS_LEVEL = 3;
 const recordLevel = (file) => RECORD_LEVEL[path.basename(file)] || 0;
 // (a number above this version's is a later version's, which took all this one takes: read as this one's, so a Go back
 // from it doesn't open the first look again for a record planted under a new name)
@@ -2721,6 +2736,7 @@ function jobsTick() {
     for (const id of fs.existsSync(JOBS) ? fs.readdirSync(JOBS) : []) {
       jobStatus(id);
       jobSpec(id);
+      jobRun(id);
     }
   } finally {
     seenBatch = false;
@@ -3300,7 +3316,7 @@ function holdSlot(n, s, run, until) {
 function workerEnded(n, id, token, pid) {
   const at = Date.now();
   const s = jobStatus(id);
-  const run = readJson(path.join(jobDir(id), 'run.json'));
+  const run = jobRun(id);
   if (s?.state !== 'running' || s.launch?.token !== token || run?.pid !== pid || run.endedAt) return;
   if (!IS_WIN) {
     try {
@@ -5688,7 +5704,7 @@ async function pollJobsNow() {
     if (s.type === 'task' && s.state === 'verifying' && !stopped()) track(s.id, finishTask(s.id)); // hub restarted mid-verify
     if (s.type !== 'task' || s.state !== 'running') continue;
     const d = jobDir(s.id);
-    const run = readJson(path.join(d, 'run.json'));
+    const run = jobRun(s.id);
     const job = jobSpec(s.id) || {};
     const elapsedMin = (Date.now() - Date.parse(s.startedAt)) / 60000;
     if (run?.endedAt) {
@@ -5700,7 +5716,7 @@ async function pollJobsNow() {
       // (the hub that started it watches it for START_WAIT_MS; this is for a hub started again since)
       workerNotStarted(s.id, `no sign of the worker ${Math.round((Date.now() - Date.parse(s.launch?.at || s.startedAt)) / 1000)} s after it was started`);
     } else if (run?.pid && elapsedMin > (job.timeoutMin || CFG.taskTimeoutMin) + CFG.graceMin * 3) {
-      writeJson(path.join(d, 'run.json'), { ...run, endedAt: now(), exitCode: null, timedOut: true });
+      writeJobRun(s.id, { ...run, endedAt: now(), exitCode: null, timedOut: true });
       // Its worker's process at once, through the process the hub holds, if it does (never by a pid alone: one from an
       // earlier hub run may be another program's by now): on Windows its engine goes with it (Node's job); elsewhere its
       // process group (its id can't go to another group while the worker's process isn't collected). Then the slot is
@@ -7977,13 +7993,12 @@ async function cmdRunTask(id) {
   const d = jobDir(id);
   const job = jobSpec(id);
   if (!job) throw new Error(`no job ${id}`);
-  const runPath = path.join(d, 'run.json');
   const startedAt = now();
   const windowMode = { 1: 'visible', minimized: 'minimized', visible: 'visible' }[process.env.NEXTLEVEL_IN_WINDOW] || '';
   // A start the hub gave up on (too late, or started again another way) does nothing: the attempt is another's now
   const token = process.env.NEXTLEVEL_LAUNCH;
   const current = jobStatus(id);
-  if (token && (current?.state !== 'running' || current.launch?.token !== token || fs.existsSync(runPath))) return;
+  if (token && (current?.state !== 'running' || current.launch?.token !== token || jobRun(id))) return;
   // (what it runs with is the hub's: job.resolved; run.json comes once it has a console to give an engine that needs one)
   const profile = job.resolved?.profile?.engine ? { ...job.resolved.profile } : jobProfile(job);
   const engineArgs = Array.isArray(job.resolved?.args) ? job.resolved.args : CFG.workerArgs(profile.engine);
@@ -8005,7 +8020,10 @@ async function cmdRunTask(id) {
     }
     stdin = input.stdin;
   }
-  writeJson(runPath, { pid: process.pid, startedAt });
+  writeJobRun(id, { pid: process.pid, startedAt });
+  // (its engine's process and its end are written only while the record is still this run's: an earlier attempt's run
+  // that lived on must not end the attempt after it)
+  const mine = () => jobRun(id)?.pid === process.pid;
   if (IS_WIN) process.title = `${NAME} worker - ${id}`;
   const out = engineLog(path.join(d, 'worker.log'), eng, { echo: !!windowMode });
   out.line(`${NAME} worker · task ${id} · attempt ${job.attempt} · ${eng.title}${profile.name ? ` (profile ${profile.name})` : ''} · slot ${process.env.NEXTLEVEL_SLOT}`);
@@ -8018,7 +8036,7 @@ async function cmdRunTask(id) {
   const finish = async ({ exitCode, timedOut = false, error = '' }) => {
     out.line(`\nWorker finished (exit ${exitCode}${timedOut ? ', time limit' : ''}). The hub is checking its work now.`);
     const shown = (l) => oneLineOf(eng.readable?.(l) ?? l);
-    writeJson(runPath, { pid: process.pid, startedAt, endedAt: now(), exitCode, timedOut, ...(error ? { error } : {}), ...(exitCode !== 0 && out.lastLine() ? { lastLine: shown(out.lastLine()) } : {}) });
+    if (mine()) writeJobRun(id, { pid: process.pid, startedAt, endedAt: now(), exitCode, timedOut, ...(error ? { error } : {}), ...(exitCode !== 0 && out.lastLine() ? { lastLine: shown(out.lastLine()) } : {}) });
     if (!windowMode) return;
     const reported = [TASK_DIR, ...TASK_DIRS].some((t) => fs.existsSync(path.join(slot, t, 'RESULT.md')));
     try {
@@ -8079,7 +8097,7 @@ async function cmdRunTask(id) {
   }
   // The engine's own process goes into run.json too: a worker whose whole tree is gone without a report was stopped
   // from outside (FR-013), which the hub tells apart from one that is still at work
-  const onSpawn = (pid) => writeJson(runPath, { pid: process.pid, enginePid: pid, engineAt: now(), startedAt });
+  const onSpawn = (pid) => mine() && writeJobRun(id, { pid: process.pid, enginePid: pid, engineAt: now(), startedAt });
   return finish(await engineRun(profile, bin, args, { cwd: slot, env, out, limitMin: job.timeoutMin + CFG.graceMin, stdin, onSpawn }));
 }
 // What an engine's adapter may read to find the owner's own add-ons (engines/index.mjs workerIsolation)

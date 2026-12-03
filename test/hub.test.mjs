@@ -402,7 +402,7 @@ test(
       p.hub(['dispatch', id]);
       // The job as the hub would start it, _run run here on a PC played without a console to give (NEXTLEVEL_CONIN)
       fs.mkdirSync(p.jobFile(id, '..'), { recursive: true });
-      fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify({ id, type: 'task', kind: 'code', engine: 'agy', role: '', attempt: 1, timeoutMin: 5 }));
+      writeSignedStore(p, `jobs/${id}/job.json`, { id, type: 'task', kind: 'code', engine: 'agy', role: '', attempt: 1, timeoutMin: 5 });
       const noConsole = path.join(p.repo, 'no-console-here');
       const r = spawnSync(process.execPath, [BIN, '_run', id], { cwd: p.repo, env: withEnv(p.env, { NEXTLEVEL_ROOT: p.repo, NEXTLEVEL_CONIN: noConsole }), encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], timeout: 60_000 });
       assert.equal(r.status, 3, `the exit that tells the hub to start it in a window: ${r.stdout}${r.stderr}`);
@@ -481,7 +481,7 @@ test("a worker that doesn't start ends its attempt within a minute as a setup pr
     fs.rmSync(p.state('queue', `${id}.json`));
     const at = new Date(Date.now() - 90_000).toISOString();
     fs.mkdirSync(path.dirname(p.jobFile(id, 'job.json')), { recursive: true });
-    fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
+    writeSignedStore(p, `jobs/${id}/job.json`, queued);
     writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, startedAt: at, launch: { mode: 'background', token: 'gone', at } });
     const r = p.runUntilIdle();
     const s = p.status(id);
@@ -551,9 +551,9 @@ test('a worker whose processes are gone without a report was stopped from outsid
     fs.rmSync(p.state('queue', `${id}.json`));
     const at = new Date(Date.now() - 120_000).toISOString();
     fs.mkdirSync(path.dirname(p.jobFile(id, 'job.json')), { recursive: true });
-    fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
+    writeSignedStore(p, `jobs/${id}/job.json`, queued);
     writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot: 1, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } });
-    fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ pid: gone(), enginePid: gone(), startedAt: at }));
+    writeSignedStore(p, `jobs/${id}/run.json`, { pid: gone(), enginePid: gone(), startedAt: at });
     const r = p.runUntilIdle();
     const s = p.status(id);
     assert.deepEqual([s.state, s.stoppedOutside, s.attempt], ['stopped', true, 1], r.out);
@@ -596,9 +596,9 @@ function fakeRunning(p, id, slot, run) {
   const queued = JSON.parse(fs.readFileSync(p.state('queue', `${id}.json`), 'utf8'));
   fs.rmSync(p.state('queue', `${id}.json`));
   const at = new Date(Date.now() - 120_000).toISOString();
-  fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify(queued));
+  writeSignedStore(p, `jobs/${id}/job.json`, queued);
   writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, windowMode: 'console', launch: { mode: 'console', token: 't', at } });
-  fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ startedAt: at, ...run }));
+  writeSignedStore(p, `jobs/${id}/run.json`, { startedAt: at, ...run });
 }
 // A program that runs two minutes, as an engine or another program; a pid that nothing has any more
 const longRunning = () => spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', windowsHide: true });
