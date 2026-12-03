@@ -1178,7 +1178,7 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   record under a new job's name counts only when it is signed. The bridge test takes its own jobs away by
   signing a record that says so (`removed`), and their folders stay with that one file. Not covered: its `job.json` and `run.json` (next), and the
   readers that only look, which read the file as it is (the daily report's task counts, the update's wait for running
-  work, the doctor's `project.plans`). The hub's memory keeps one number per job for good: a few dozen bytes each.
+  work, the doctor's `project.plans`). The hub's memory keeps one number per job for good: a few dozen bytes each. (A record that appears between the hub's read and its look at the folder is read once more, so a job dispatched at that moment isn't set aside as gone.)
 - **With the signing key gone** (deleted though the project had one, unreadable, or not the recorded one) the stores
   can't be checked and are read as they are. Requests aren't acted on then, and since 2B-1b5 no autopilot round starts
   either, whatever `settings.json` says: Home says what it waits for, and `nextlevel doctor --fix state.key` in your

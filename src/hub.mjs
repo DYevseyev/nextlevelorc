@@ -2742,14 +2742,21 @@ function writeStore(file, body, { checked = false } = {}) {
 // `lock`: the lock the store's writers hold (the cards'); `locked`: the caller holds it. What the hub sets aside, puts
 // back or takes as it is in a store with a lock happens under it, so a command's change in between is never lost.
 function readStore(file, { lock = '', locked = false } = {}) {
-  const raw = readJson(file);
+  let raw = readJson(file);
+  // (whether there is one is asked once, with the read: a new job's record written between a read that found none and
+  // a later look at the folder would be set aside as "gone", though it is whole and signed)
+  let none = raw === null && !fs.existsSync(file);
+  if (raw === null && !none) {
+    raw = readJson(file);
+    none = raw === null && !fs.existsSync(file);
+  }
   const k = signingKey();
   if (!k.key) return bodyOf(raw); // (no key: as before stores were signed; Home says the key's problem)
   const name = storeName(file);
   const hub = SIGNER === 'hub';
   const look = seenLook();
   const entry = look.map.get(name);
-  const v = raw === null ? { ok: false, why: fs.existsSync(file) ? "it isn't JSON" : 'it is gone' } : verify(raw, { key: k.key, purpose: 'state', name });
+  const v = raw === null ? { ok: false, why: none ? 'it is gone' : "it isn't JSON" } : verify(raw, { key: k.key, purpose: 'state', name });
   if (v.ok && Number.isSafeInteger(v.seq) && (entry === undefined || v.seq >= entry)) {
     if (hub && v.seq !== entry) takeStore(file, v.seq, bodyOf(raw));
     return bodyOf(raw);
@@ -2759,7 +2766,6 @@ function readStore(file, { lock = '', locked = false } = {}) {
   // (a job's record the hub has no number for, once the hub took the jobs that were there: only a signed one)
   const fresh = entry === undefined && !look.strict && !(isJobRecord(file) && look.jobs);
   if (!hub) return fresh ? bodyOf(raw) : copy;
-  const none = raw === null && !fs.existsSync(file);
   if (none && entry === 0) return null; // (there was none, and there is none)
   if (none && entry === undefined && isJobRecord(file)) return null; // (a job's folder with no record yet: nothing to remember)
   if (lock && !locked) return withFileLock(lock, () => readStore(file, { lock, locked: true }));
