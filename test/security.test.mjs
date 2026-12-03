@@ -17,7 +17,7 @@ import { draftSource, scannerTokens } from '../src/security.mjs';
 import { POLICY_MAX, mayDraft, policyText, readPolicyState, threatModelOf } from '../src/lib/securitypolicy.mjs';
 import { guardDir } from '../src/lib/guard.mjs';
 import { client, request, startUi, stopUi } from './ui-helpers.mjs';
-import { makeProject } from './helpers.mjs';
+import { askHubStop, makeProject } from './helpers.mjs';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'nl-sec-'));
 const put = (root, rel, text = 'x\n') => {
@@ -886,7 +886,7 @@ test("the approved policy into the repository as SECURITY.md: one commit with th
   } finally {
     if (ui) await stopUi(ui);
     if (bg) {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       await new Promise((r) => (bg.exitCode !== null ? r() : bg.once('exit', r)));
     }
   }

@@ -1153,7 +1153,14 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   ancestry (2B-1a) stand beside it.
 - **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
   `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
-  `ui-open.json`, the stop requests and scan and tester requests.
+  scan and tester requests. Since 2B-1b9 the stop requests (`hub-stop.json`, `ui-stop.json`) and `ui-open.json` are
+  signed too: each names the process it is for (its pid and start time) and is taken once, one written by hand is set
+  aside on the card, and a signed copy put back for another process is dropped with a line in `hub.log`. Two limits:
+  a hub whose key can't be had takes a stop as it is (stopping gives nobody anything, and you must be able to stop
+  it); and while an update is on its way back to a version that doesn't sign its stops (a Go back), that update's
+  unsigned stop is taken, for as long as the signed note this version left for it stands. A dashboard still running
+  an older version can't stop a newer hub with its Stop button (the hub sets the request aside and says so): close
+  the hub's window, or press Ctrl+C in it.
 - **Requests from before the update** are unsigned, so they are set aside on the card: ask again for what you want.
 - **A lost key stops requests.** If `~/.nextlevel/keys/<project>.key` goes, or is changed, the hub acts on no request
   until you run `nextlevel doctor --fix state.key` in your own PowerShell window, in the project folder. A new key sets

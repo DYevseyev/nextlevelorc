@@ -9,7 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { REPO, hubRounds, makeProject, processesGone, testClock, waitUntil, writeSignedRequest, writeSignedStore } from './helpers.mjs';
+import { askHubStop, REPO, hubRounds, makeProject, processesGone, testClock, waitUntil, writeSignedRequest, writeSignedStore } from './helpers.mjs';
 import { readLedger } from '../src/lib/usage.mjs';
 import { client, startUi, stopUi } from './ui-helpers.mjs';
 
@@ -48,7 +48,7 @@ async function hubUp(p, bg) {
 }
 async function stopHub(p, bg) {
   if (!bg || bg.exitCode !== null) return;
-  fs.writeFileSync(p.state('hub-stop.json'), '{}');
+  askHubStop(p);
   await new Promise((resolve) => {
     const t = setTimeout(() => {
       bg.kill();

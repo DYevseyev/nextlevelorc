@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { mergePath } from '../src/lib/proc.mjs';
-import { BIN, REPO, fileExists, installedTool, isAlive, makeProject, processesGone, sleep, testClock, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
+import { askHubStop, BIN, REPO, fileExists, installedTool, isAlive, makeProject, processesGone, sleep, testClock, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 import { client, launchUi, linksIn, request, startUi, stopUi, trade } from './ui-helpers.mjs';
 
 const IS_WIN = process.platform === 'win32';
@@ -1020,7 +1020,7 @@ test('Show activity: a running task\'s progress notes and its engine\'s steps as
     live?.close();
     const stopped = stopUi(ui);
     if (bg) {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       for (let i = 0; i < 50 && bg.exitCode === null; i++) await sleep(200);
       bg.kill();
     }
@@ -1180,7 +1180,7 @@ test("the dashboard's git reads never take a slot's index.lock (the race with th
     live?.close();
     const stopped = stopUi(ui);
     if (bg) {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       for (let i = 0; i < 50 && bg.exitCode === null; i++) await sleep(200);
       bg.kill();
     }

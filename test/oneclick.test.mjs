@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { installedTool, isAlive, processesGone, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
+import { askHubStop, askUiStop, installedTool, isAlive, processesGone, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 import { client, linksIn, request, trade } from './ui-helpers.mjs';
 
 const FIXTURE = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -58,8 +58,8 @@ function installed() {
       // no dashboard
     }
     try {
-      fs.writeFileSync(t.p.state('hub-stop.json'), JSON.stringify({ at: new Date().toISOString() }));
-      fs.writeFileSync(t.p.state('ui-stop.json'), JSON.stringify({ at: new Date().toISOString() }));
+      askHubStop(t.p);
+      askUiStop(t.p);
     } catch {
       // no project state
     }

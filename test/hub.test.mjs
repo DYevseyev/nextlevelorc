@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ownerNeeds, taskAlerts } from '../src/lib/overview.mjs';
-import { BIN, consoleWorksHere, fileExists, hubRounds, isAlive, makeProject, processesGone, sleep, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
+import { askHubStop, BIN, consoleWorksHere, fileExists, hubRounds, isAlive, makeProject, processesGone, sleep, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 
 test('doctor creates .env and sees the stub tools', () => {
   const p = makeProject();
@@ -641,7 +641,7 @@ test("stopped from outside: the hub stops the engine of a worker it started at o
     await waitUntil('M1-10-ok', () => fs.existsSync(p.jobFile('M1-10-ok', 'status.json')) && p.status('M1-10-ok').state === 'done');
     assert.equal(p.status('M1-10-ok').slot, 2);
     assert.match(p.hub(['status']).out, /held slot {2}w1: no task starts there while what M1-09-orphan's stopped worker started may run · (Windows \(PowerShell\)|ps) didn't list the processes within 0 s; asked again at /);
-    fs.writeFileSync(p.state('hub-stop.json'), '{}');
+    askHubStop(p);
     await waitUntil('the hub to stop', () => bg.exitCode !== null);
     // A hub that starts looks once more, with a listing that answers: what the engine started is found under the engine
     // that is gone, stopped, and the slot is free
@@ -750,7 +750,7 @@ test("dispatch pauses while a file a worker needs is gone (a quarantine), says s
     assert.match(hubLog(), /dispatch goes on: the files it waited for are back/);
   } finally {
     if (bg) {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       await new Promise((resolve) => (bg.exitCode !== null ? resolve() : bg.once('exit', resolve)));
     }
     if (fs.existsSync(`${stub}.quarantined`)) fs.renameSync(`${stub}.quarantined`, stub);

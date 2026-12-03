@@ -160,10 +160,12 @@ export function runningDashboard(stateDir) {
 }
 // Asks the dashboard running for this project (if one is) to open its page in the browser again, with a new one-time
 // code only it knows (never written down: the request carries none). Resolves to the dashboard's record when it did.
-export async function reopenDashboard(stateDir) {
-  if (!runningDashboard(stateDir)) return false;
+// `write(file, obj)`: the hub's writer of a signed ask (writeAsk in hub.mjs): the dashboard takes no other (2B-1b9)
+export async function reopenDashboard(stateDir, write = (file, obj) => fs.writeFileSync(file, JSON.stringify({ at: now(), ...obj }))) {
+  const running = runningDashboard(stateDir);
+  if (!running) return false;
   const req = openRequest(stateDir);
-  fs.writeFileSync(req, JSON.stringify({ at: now(), pid: process.pid }));
+  write(req, { pid: process.pid, for: { pid: running.pid, startedAt: running.startedAt } });
   for (let i = 0; i < 50; i++) {
     if (!fs.existsSync(req)) return runningDashboard(stateDir) || true;
     await sleep(100);
@@ -949,23 +951,17 @@ export async function startDashboard(api, { port = 0, open = true, say = (m) => 
   let stopNow = () => {};
   const timer = setInterval(() => {
     n++;
-    if (fs.existsSync(stopRequest(api.stateDir))) {
-      let to = '';
-      try {
-        to = String(JSON.parse(fs.readFileSync(stopRequest(api.stateDir), 'utf8')).to || '');
-      } catch {
-        // stops anyway
-      }
-      fs.rmSync(stopRequest(api.stateDir), { force: true });
+    // (signed, for this dashboard, once: one nextlevel didn't write is set aside and said on Home, 2B-1b9)
+    const me = { pid: process.pid, startedAt };
+    const stopAsk = api.takeAsk(stopRequest(api.stateDir), 'ui-stop', me);
+    if (stopAsk) {
+      const to = typeof stopAsk.to === 'string' ? stopAsk.to : '';
       say(`nextlevel is updating${to ? ` to ${to}` : ''}: this dashboard stops, and opens again on the new version.`);
       const data = JSON.stringify({ to: to.slice(0, 80) });
       for (const c of clients) c.write(`event: update\ndata: ${data}\n\n`);
       setTimeout(() => stopNow(), 300);
     }
-    if (fs.existsSync(openRequest(api.stateDir))) {
-      fs.rmSync(openRequest(api.stateDir), { force: true });
-      showPage(true);
-    }
+    if (api.takeAsk(openRequest(api.stateDir), 'ui-open', me)) showPage(true);
     if (clients.size) pushBuild();
     if (n % 20 === 0) for (const c of clients) c.write(': still here\n\n');
     if (n % 6 === 0) beat();

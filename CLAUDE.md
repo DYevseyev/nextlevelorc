@@ -211,7 +211,11 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   own lock: `read` and `write` in `updateJsonFile`), and since 2B-1b6 each job's `status.json` (`jobStatus`, `setStatus`;
   `isJobRecord`, and `jobsTick`, after which a record the hub has no number for must be signed), and since 2B-1b7 its
   `job.json` (`jobSpec`, `writeJob`; `allJobs` also lists the jobs the hub's memory knows, so a folder deleted whole comes back), and since 2B-1b8 its
-  `run.json` (`jobRun`, `writeJobRun`, written by the worker's own run; `resetRun` before each new attempt). `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
+  `run.json` (`jobRun`, `writeJobRun`, written by the worker's own run; `resetRun` before each new attempt); and since 2B-1b9
+  the asks of a running process (`hub-stop.json`, `ui-stop.json`, `ui-open.json`: `writeAsk` and `takeRequestOf` in `hub.mjs`,
+  the dashboard's through `api.takeAsk`, the updater's `writeStop`; each signed, naming the process it is for, taken once;
+  `awayStanding` in `src/lib/sign.mjs` for an older version's unsigned stop; `askHubStop` and `askUiStop` in
+  `test/helpers.mjs`). `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
   and `CONIN$`); `src/lib/toolfiles.mjs` — the files the tools need, launchers followed to what they run (FR-013);
   `src/lib/slotfiles.mjs` — the hub's files in a worker's slot, never written through a link;
   `src/lib/workerlog.mjs` — a worker's log as plain, redacted text. `src/lib/sandbox.mjs` —
