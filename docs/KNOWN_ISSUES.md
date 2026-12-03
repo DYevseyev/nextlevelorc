@@ -1151,8 +1151,8 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   that looks for it can sign. The agents' own Windows account (layer 2) closes that. Until then the signature stops a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
-- **Only requests and five stores are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
-  `handoff.json` (2B-1b3), and `settings.json` (2B-1b4) are (below); job records and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
+- **Only requests, five stores and each job's `status.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
+  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) and `jobs/<id>/status.json` (2B-1b6) are (below); a job's `job.json` and `run.json` and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
   `ui-open.json`, the stop requests and scan and tester requests.
 - **Requests from before the update** are unsigned, so they are set aside on the card: ask again for what you want.
 - **A lost key stops requests.** If `~/.nextlevel/keys/<project>.key` goes, or is changed, the hub acts on no request
@@ -1172,6 +1172,13 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   an earlier time, with the stores of that time, isn't told apart (layer 2 keeps agents out of that folder). The same
   for the hub's memory copied together with a waiting note that an older version ran here: put back later, both, they
   make the hub take hand-written stores as they are, with a line in hub.log and no card.
+- **A job's `status.json`** (2B-1b6) is signed by whoever writes it (the hub, the worker's run the hub starts, a
+  command), and the hub keeps its last good copy of each in the guard's folder. One written by hand (a failed task
+  marked done), an older copy put back or one deleted from its folder is set aside and the hub's own put back; a
+  record under a new job's name counts only when it is signed. The bridge test takes its own jobs away by
+  signing a record that says so (`removed`), and their folders stay with that one file. Not covered: its `job.json` and `run.json` (next), and the
+  readers that only look, which read the file as it is (the daily report's task counts, the update's wait for running
+  work, the doctor's `project.plans`). The hub's memory keeps one number per job for good: a few dozen bytes each. (A record that appears between the hub's read and its look at the folder is read once more, so a job dispatched at that moment isn't set aside as gone.)
 - **With the signing key gone** (deleted though the project had one, unreadable, or not the recorded one) the stores
   can't be checked and are read as they are. Requests aren't acted on then, and since 2B-1b5 no autopilot round starts
   either, whatever `settings.json` says: Home says what it waits for, and `nextlevel doctor --fix state.key` in your

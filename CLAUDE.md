@@ -208,7 +208,8 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   the stores as they are once; and since 2B-1b3 the cards (`notes.json`, `handoff.json`: `signed` in `cardStore`,
   `seenLook` for a process that isn't the hub, which never builds on a store written by hand), and since 2B-1b4
   `settings.json` (`getSettings` and `updateSettings` in `hub.mjs`, through `readStore` and `writeStore` under the file's
-  own lock: `read` and `write` in `updateJsonFile`). `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
+  own lock: `read` and `write` in `updateJsonFile`), and since 2B-1b6 each job's `status.json` (`jobStatus`, `setStatus`;
+  `isJobRecord`, and `jobsTick`, after which a record the hub has no number for must be signed). `src/lib/console.mjs` — a real console with no window (FR-010, FR-013: `CREATE_NO_WINDOW`
   and `CONIN$`); `src/lib/toolfiles.mjs` — the files the tools need, launchers followed to what they run (FR-013);
   `src/lib/slotfiles.mjs` — the hub's files in a worker's slot, never written through a link;
   `src/lib/workerlog.mjs` — a worker's log as plain, redacted text. `src/lib/sandbox.mjs` —

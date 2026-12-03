@@ -584,7 +584,9 @@ test("the migration: after the owner's note that an older version ran here, the 
     await waitUntil('closed.json to be taken again and signed', () => taken() === 2 && verify(tryJson(file), { key, purpose: 'state', name }).ok);
     assert.equal(readJsonFile(file).tasks['X-2'].reason, 'closed on the older version', "the older version's closure is kept");
     assert.equal(aside(), 0, 'nothing was set aside');
-    await waitUntil('the note to be gone and counted', () => !fs.existsSync(awayFile(p.repo, home)) && tryJson(seenFile(p.repo, home))?.away === 1);
+    // (and the hub's memory has the store's number: the hub is killed next, and one killed between its write of the
+    // store and of its memory would find the store new at its next start)
+    await waitUntil('the note to be gone and counted', () => !fs.existsSync(awayFile(p.repo, home)) && tryJson(seenFile(p.repo, home))?.away === 1 && tryJson(seenFile(p.repo, home))?.seqs?.[name] === tryJson(file)?.sig?.seq);
     await stopBg(p, bg);
     // a copy of the note put back, with a hand-written store: neither is taken
     fs.writeFileSync(awayFile(p.repo, home), kept);
@@ -719,6 +721,67 @@ test("the cards' stores (notes.json): a command signs what it writes and the hub
     assert.equal(bg.exitCode, null, 'the hub runs');
   } finally {
     await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("a job's record (status.json): the ones there at the first look are taken as they are, once; then a failed task marked done by hand is set aside and the hub's own put back, a command reads the hub's copy with the hub stopped, and a record under a new job's name counts only when it is signed", async () => {
+  const p = makeProject();
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const listed = () => JSON.parse(p.hub(['status', '--json']).out).jobs.map((j) => `${j.id}:${j.state}`);
+    // a job from before job records were signed
+    fs.mkdirSync(p.state('jobs', 'OLD-1'), { recursive: true });
+    fs.writeFileSync(p.jobFile('OLD-1', 'status.json'), JSON.stringify({ id: 'OLD-1', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: true, createdAt: '2026-11-01T10:00:00.000Z' }));
+    p.spec('SG-11-fail', fileExists('fixed.txt'));
+    assert.equal(p.hub(['dispatch', 'SG-11-fail']).code, 0);
+    p.runUntilIdle();
+    const key = projectSigningKey(p.repo, { home }).key;
+    assert.match(hubLog(), /1 job record\(s\) taken as they are \(written before the hub signed them\); signed from now on/);
+    assert.ok(verify(readJsonFile(p.jobFile('OLD-1', 'status.json')), { key, purpose: 'state', name: stateName('jobs/OLD-1/status.json') }).ok);
+    assert.equal(tryJson(seenFile(p.repo, home))?.jobs, true);
+    const file = p.jobFile('SG-11-fail', 'status.json');
+    const name = stateName('jobs/SG-11-fail/status.json');
+    const real = readJsonFile(file);
+    assert.equal(real.state, 'failed');
+    assert.ok(verify(real, { key, purpose: 'state', name }).ok, 'signed for the state');
+    assert.equal(tryJson(seenFile(p.repo, home)).seqs[name], real.sig.seq);
+    // marked done by hand: with the hub stopped a command reads the hub's last good copy
+    const { sig, ...body } = real;
+    const forge = () => fs.writeFileSync(file, JSON.stringify({ ...body, state: 'done', verify: { ok: true }, acked: false }));
+    forge();
+    assert.ok(listed().includes('SG-11-fail:failed'), listed().join(' '));
+    // and the hub sets it aside and puts its own back
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job SG-11-fail \(status\.json: its state, as the hub verified it\); the last one the hub took is put back/);
+    assert.equal(p.status('SG-11-fail').state, 'failed');
+    assert.ok(verify(readJsonFile(file), { key, purpose: 'state', name }).ok);
+    assert.ok(fs.readdirSync(p.state('untraced')).some((f) => f.endsWith('-status.json')));
+    // an older signed copy put back is told by its number
+    const again = p.hub(['retry', 'SG-11-fail', '--feedback', 'try once more']);
+    assert.equal(again.code, 0, again.out);
+    p.runUntilIdle();
+    assert.equal(p.status('SG-11-fail').attempt, 2);
+    fs.writeFileSync(file, JSON.stringify(real));
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it is an older copy: its number \d+ is below \d+, the last the hub took\)/);
+    assert.equal(p.status('SG-11-fail').attempt, 2);
+    // a record under a new job's name, written by hand: nobody's
+    fs.mkdirSync(p.state('jobs', 'GHOST-1'), { recursive: true });
+    fs.writeFileSync(p.jobFile('GHOST-1', 'status.json'), JSON.stringify({ id: 'GHOST-1', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: false }));
+    assert.ok(!listed().some((j) => j.startsWith('GHOST-1')), 'a command never lists it');
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job GHOST-1/);
+    assert.ok(!fs.existsSync(p.jobFile('GHOST-1', 'status.json')));
+    assert.ok(!listed().some((j) => j.startsWith('GHOST-1')));
+    // the ordinary work goes on: a new task's record, written by the owner's command, is taken
+    p.spec('SG-12-ok', fileExists('ok.mjs'));
+    assert.equal(p.hub(['dispatch', 'SG-12-ok']).code, 0);
+    p.runUntilIdle();
+    assert.equal(p.status('SG-12-ok').state, 'done', hubLog());
+  } finally {
     p.cleanup();
   }
 });

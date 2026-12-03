@@ -70,7 +70,7 @@ function stoppedTask(p, id, slot = 1) {
   fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify({ id, type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 }));
   // (run.json first: the hub reads the status at any moment)
   fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ pid: gone(), startedAt: at }));
-  fs.writeFileSync(p.jobFile(id, 'status.json'), JSON.stringify({ id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, acked: false, launch: { mode: 'console', token: 't', at } }));
+  writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, acked: false, launch: { mode: 'console', token: 't', at } });
 }
 const statusJson = (p, env = {}) => JSON.parse(p.hub(['status', '--json'], { extraEnv: env }).out);
 // A state file as it is now (null while it isn't there or is being written)
