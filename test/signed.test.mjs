@@ -584,7 +584,9 @@ test("the migration: after the owner's note that an older version ran here, the 
     await waitUntil('closed.json to be taken again and signed', () => taken() === 2 && verify(tryJson(file), { key, purpose: 'state', name }).ok);
     assert.equal(readJsonFile(file).tasks['X-2'].reason, 'closed on the older version', "the older version's closure is kept");
     assert.equal(aside(), 0, 'nothing was set aside');
-    await waitUntil('the note to be gone and counted', () => !fs.existsSync(awayFile(p.repo, home)) && tryJson(seenFile(p.repo, home))?.away === 1);
+    // (and the hub's memory has the store's number: the hub is killed next, and one killed between its write of the
+    // store and of its memory would find the store new at its next start)
+    await waitUntil('the note to be gone and counted', () => !fs.existsSync(awayFile(p.repo, home)) && tryJson(seenFile(p.repo, home))?.away === 1 && tryJson(seenFile(p.repo, home))?.seqs?.[name] === tryJson(file)?.sig?.seq);
     await stopBg(p, bg);
     // a copy of the note put back, with a hand-written store: neither is taken
     fs.writeFileSync(awayFile(p.repo, home), kept);
