@@ -338,8 +338,18 @@ As built (2B-1b8, a worker's run): `jobs/<id>/run.json`, written by the process 
   for running work reads the file as it is and takes one without a process as none.
 - A record written by hand (another program's pid, an end that didn't happen) is never read by the hub: it gets its
   own last good copy, and says so.
-Next (2B-1b9 on): the PC's files and the launcher's
-check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
+As built (2B-1b9, the asks of a running process): `hub-stop.json`, `ui-stop.json` and `ui-open.json`. `STORES_SIGNED` is 7.
+- Written signed by the dashboard's Stop and `nextlevel ui` (`writeAsk` in `hub.mjs`) and by the update (`writeStop` in
+  `src/updater.mjs`), each with `for: { pid, startedAt }` of the process it is meant for and an id (`rid`).
+- Taken by `takeRequestOf` (the hub's loop; the dashboard through `api.takeAsk`): no signature or a bad one is set
+  aside as untraced; a signed one for another process, or one seen before, is removed and logged, with no card.
+  Instead of the 10-minute rule above (DECISIONS): naming the process stops a copy without a clock.
+- No key to be had: the ask is taken as it is, and written unsigned. Stopping must stay possible.
+- A Go back to a version that writes its stops unsigned: that update's stop (`by: "update"`, no `sig`) is taken while
+  the owner's signed note stands (`awayStanding` in `src/lib/sign.mjs`), which this version's prepare leaves because
+  the older version's number is lower.
+Next (2B-1b10 on): scan and tester requests; then the PC's files and the launcher's check, after a design note on
+their migration (a version that writes `versions.json` and `channels.json` unsigned must never lock out the command).
 
 ### 3.3 The owner's own commands and the orchestrator's
 

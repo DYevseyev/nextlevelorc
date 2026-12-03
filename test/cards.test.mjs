@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { cardStore, handoffMarkdown, noteGroups, notesMarkdown } from '../src/lib/cards.mjs';
 import { getState } from '../src/lib/state.mjs';
-import { REPO, hubRounds, makeProject, processesGone, sleep, writeSignedStore } from './helpers.mjs';
+import { askHubStop, REPO, hubRounds, makeProject, processesGone, sleep, writeSignedStore } from './helpers.mjs';
 
 const FILES = { notes: 'docs/OWNER_NOTES.md', handoff: 'docs/HANDOFF.md' };
 function tempProject(files = {}) {
@@ -320,7 +320,7 @@ test('autopilot wakes the orchestrator for a new note even while the workers are
     assert.match(p.hub(['note', 'add', 'Use pnpm']).out, /Added N1/);
     await until(() => /autopilot: orchestrator cycle started/.test(hubLog()), 'a new note is something to decide');
   } finally {
-    fs.writeFileSync(p.state('hub-stop.json'), '{}');
+    askHubStop(p);
     for (let i = 0; i < 50 && hub && hub.exitCode === null; i++) await sleep(200);
     hub?.kill();
     busy.kill();

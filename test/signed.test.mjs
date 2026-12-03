@@ -13,8 +13,8 @@ import { guardDir } from '../src/lib/guard.mjs';
 import { ownerNeeds, taskAlerts } from '../src/lib/overview.mjs';
 import { STORES_SIGNED, awayFile, canonical, keyFile, markAway, markStores, markerFile, newSigningKey, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesLevelOf, storesStarted, verify, readNow } from '../src/lib/sign.mjs';
 import { projectKey } from '../src/lib/versions.mjs';
-import { fileExists, hubRounds, makeProject, waitUntil, writeSignedRequest } from './helpers.mjs';
-import { client, startUi, stopUi } from './ui-helpers.mjs';
+import { askHubStop, askUiStop, fileExists, hubRounds, makeProject, waitUntil, writeSignedRequest } from './helpers.mjs';
+import { client, launchUi, linksIn, startUi, stopUi } from './ui-helpers.mjs';
 
 const exited = (child) => new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)));
 async function fakeNtfy() {
@@ -899,6 +899,89 @@ test("a worker's run (run.json): its own process signs it and the hub takes it; 
     assert.equal(p.status('SG-31-fail').attempt, 3, hubLog());
     assert.ok(readJsonFile(file).sig.seq > second.sig.seq);
   } finally {
+    p.cleanup();
+  }
+});
+
+test("a stop for the hub, a stop for the dashboard and a reopen (hub-stop.json, ui-stop.json, ui-open.json): one written by hand is set aside and nothing stops or opens; a signed one for another process is dropped quietly; nextlevel's own are taken; an older version's update stops the hub unsigned only while the owner's note stands", async () => {
+  const p = makeProject();
+  const ntfy = await fakeNtfy();
+  const topic = { NTFY_TOPIC: 'a-long-random-topic-for-tests-1234' };
+  let bg;
+  let ui;
+  try {
+    p.setConfig((c) => ({ ...c, notifications: { server: ntfy.url }, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const nl = p.env.NEXTLEVEL_HOME || path.join(home, '.nextlevel');
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const count = (re) => (hubLog().match(re) || []).length;
+    const aside = () => (fs.existsSync(p.state('untraced')) ? fs.readdirSync(p.state('untraced')) : []);
+    const card = () => tryJson(path.join(guardDir(p.repo, home), 'untraced.json'))?.items || [];
+    bg = p.hubInBackground(['run', '--tick-ms', '50'], topic);
+    await waitUntil('the hub to start', () => tryJson(p.state('hub.json'))?.pid);
+    const hub = readJsonFile(p.state('hub.json'));
+
+    // by hand: the hub goes on, the file is kept aside, Home and the phone say it
+    fs.writeFileSync(p.state('hub-stop.json'), '{}');
+    await waitUntil('the stop written by hand to be set aside', () => /hub-stop\.json: not acted on, nextlevel can't trace it \(it has no signature\): a request to stop the hub/.test(hubLog()));
+    assert.ok(aside().some((n) => n.endsWith('-hub-stop.json')));
+    assert.equal(card().length, 1);
+    await waitUntil('the phone message', () => ntfy.got.length === 1);
+    // an update's stop by hand, with no note of the owner's: the same
+    fs.writeFileSync(p.state('hub-stop.json'), JSON.stringify({ at: new Date().toISOString(), by: 'update', to: 'v0.2.0' }));
+    await waitUntil('the second one to be set aside', () => count(/hub-stop\.json: not acted on, nextlevel can't trace it/g) === 2);
+    // signed by nextlevel, but for a hub that is gone (a copy put back): dropped, no card
+    writeSignedRequest(p, 'hub-stop.json', { at: new Date().toISOString(), by: 'dashboard', for: { pid: hub.pid, startedAt: '2026-01-01T00:00:00.000Z' }, rid: 'guardtest0000001' });
+    await waitUntil('the copy to be dropped', () => /hub-stop\.json: not acted on \(it is for another process/.test(hubLog()));
+    assert.ok(!fs.existsSync(p.state('hub-stop.json')));
+    assert.equal(card().length, 2, 'no card for it');
+    await hubRounds(p, 2);
+    assert.equal(bg.exitCode, null, 'the hub runs');
+
+    // the dashboard: a reopen and a stop by hand do nothing
+    ui = await launchUi(p, topic);
+    fs.writeFileSync(p.state('ui-open.json'), JSON.stringify({ at: new Date().toISOString(), pid: 1 }));
+    await waitUntil('the reopen written by hand to be set aside', () => /ui-open\.json: not acted on, nextlevel can't trace it/.test(hubLog()));
+    fs.writeFileSync(p.state('ui-stop.json'), JSON.stringify({ at: new Date().toISOString(), by: 'update', to: 'v9.9.9' }));
+    await waitUntil('the stop written by hand to be set aside', () => /ui-stop\.json: not acted on, nextlevel can't trace it/.test(hubLog()));
+    assert.equal(linksIn(ui.out).length, 1, 'no new link');
+    assert.doesNotMatch(ui.out, /is updating/);
+    assert.equal(ui.child.exitCode, null, 'the dashboard runs');
+    // nextlevel's own reopen is taken, and its own stops
+    assert.equal(p.hub(['ui', '--no-open']).code, 0);
+    await waitUntil('a new link', () => linksIn(ui.out).length === 2, 10_000);
+    assert.ok(readJsonFile(p.state('ui.json')).startedAt);
+    assert.ok(askUiStop(p));
+    await exited(ui.child);
+    assert.ok(askHubStop(p));
+    await exited(bg);
+    assert.match(hubLog(), /stop requested from the dashboard/);
+
+    // a Go back to a version that doesn't sign its stops: this version left the owner's note, and the update holds the
+    // project. That update's unsigned stop is taken, once the note stands.
+    fs.rmSync(p.state('hub.json'), { force: true });
+    const id = 'u-test-stop1';
+    fs.mkdirSync(path.join(nl, 'update', id), { recursive: true });
+    fs.writeFileSync(path.join(nl, 'update', 'current.json'), JSON.stringify({ protocol: 1, id }));
+    fs.writeFileSync(path.join(nl, 'update', id, 'plan.json'), JSON.stringify({ protocol: 1, id, kind: 'back', from: 'v0.3.0', to: 'v0.2.0', channel: 'release', projects: [p.repo] }));
+    fs.writeFileSync(path.join(nl, 'update', id, 'status.json'), JSON.stringify({ protocol: 1, id, phase: 'paused', steps: { prepare: { state: 'done' } }, paused: { step: 'wait', title: 'wait', text: 'test', output: '', canSkipBackup: false, changed: false }, at: new Date().toISOString() }));
+    fs.writeFileSync(path.join(nl, 'update', 'hold.json'), JSON.stringify({ protocol: 1, id, from: 'v0.3.0', to: 'v0.2.0', projects: [projectKey(p.repo)], phase: 'waiting', at: new Date().toISOString() }));
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0', level: 0 }), { written: 1 });
+    const before = count(/hub started/g);
+    bg = p.hubInBackground(['run', '--tick-ms', '50'], topic);
+    await waitUntil('the hub to start again', () => tryJson(p.state('hub.json'))?.pid && count(/hub started/g) > before);
+    await hubRounds(p, 2);
+    fs.writeFileSync(p.state('hub-stop.json'), JSON.stringify({ at: new Date().toISOString(), by: 'update', to: 'v0.2.0' }));
+    await exited(bg);
+    assert.match(hubLog(), /hub-stop\.json: taken unsigned, from the update to an older nextlevel that the owner's note names/);
+    assert.match(hubLog(), /nextlevel is updating: this hub stops/);
+    assert.ok(fs.existsSync(awayFile(p.repo, home)), 'the note still waits for the hub that comes back');
+    assert.equal(card().length, 4, 'nothing more was set aside');
+    assert.equal(ntfy.got.length, 1, 'one phone message for all of it');
+  } finally {
+    if (ui) await stopUi(ui);
+    await stopBg(p, bg);
+    await ntfy.close();
     p.cleanup();
   }
 });

@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { LOCK_WAIT_MS, lockHeld, lockNote, lockWaitMs, readEnv, retryOnLock, retryOnLockAsync } from '../src/lib/gitlock.mjs';
-import { fileExists, makeProject, sleep } from './helpers.mjs';
+import { askHubStop, fileExists, makeProject, sleep } from './helpers.mjs';
 
 const hubLog = (p) => fs.readFileSync(p.state('logs', 'hub.log'), 'utf8');
 
@@ -121,7 +121,7 @@ test("the orchestrator's commit in the main checkout waits for a held index.lock
   } finally {
     fs.rmSync(lock, { force: true });
     if (hub) {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       for (let i = 0; i < 50 && hub.exitCode === null; i++) await sleep(200);
       hub.kill();
     }

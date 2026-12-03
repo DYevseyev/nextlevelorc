@@ -129,7 +129,7 @@ import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
-import { STORES_SIGNED, awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify, readNow } from './lib/sign.mjs';
+import { STORES_SIGNED, awayFile, awayStanding, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify, readNow } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
 import { UNDO_MS, acceptState, acceptWords, awaitsOwner, cardStore, eventsOf, firstLine, noteGroups, unreadAnswer } from './lib/cards.mjs';
@@ -3210,7 +3210,9 @@ function untraced({ file, kind, why, what, keep = false }) {
     setStatus(own, { state: 'error', notStarted: true, error: `its request in the queue was set aside, not acted on (${String(why).slice(0, 200)}): nothing ran. If you want it, ask again: nextlevel retry ${own}`, waiting: null, waitingFor: null, finishedAt: now(), acked: false });
   }
   const tasks = [...new Set([...sinceLastLook, ...runningTasks()])];
-  for (const t of tasks) {
+  // (the dashboard's process names the tasks on the card but leaves their records to the hub: its write of a record the
+  // hub changed meanwhile would bring the older state back, signed)
+  for (const t of SIGNER === 'dashboard' ? [] : tasks) {
     const prev = Array.isArray(jobStatus(t)?.untraced) ? jobStatus(t).untraced : [];
     setStatus(t, { untraced: [...prev, { at: clockIso(), kind, what: String(what).slice(0, 200) }].slice(-20) });
   }
@@ -3253,6 +3255,54 @@ const requestWords = (kind, obj) =>
       : kind === 'wakeup'
         ? 'a wake-up for the orchestrator'
         : 'a press of Run a round now';
+
+// ---------- asks of a running process: stop the hub, stop the dashboard, show its page again (2B-1b9) ----------
+// hub-stop.json, ui-stop.json and ui-open.json are signed like the other requests, and each names the process it is
+// for (`for`: its pid and when it started, from hub.json or ui.json) and carries an id: a copy of one put back reaches
+// another process, or the same one twice, and is dropped. One nextlevel didn't sign is set aside and said.
+const ASK_WORDS = { 'hub-stop': 'a request to stop the hub', 'ui-stop': 'a request to stop the dashboard', 'ui-open': "a request to show the dashboard's page again" };
+const asksTaken = new Set();
+// The owner's processes write one (the dashboard's Stop, `nextlevel ui` again). With no key to be had it goes unsigned:
+// a hub without a key takes it as it is (below), since stopping, or showing the owner their page, gives nobody anything.
+function writeAsk(file, obj) {
+  const body = { at: now(), ...obj, rid: randomBytes(8).toString('hex') };
+  const k = signingKey({ create: true });
+  writeJson(file, k.key ? sign(body, { key: k.key, name: reqName(file), by: signerNow(), at: clockIso() }) : body);
+}
+// -> what the file asks (an object), taken once and removed, or null: none there, or not one to act on
+function takeRequestOf(file, kind, me) {
+  if (!fs.existsSync(file)) return null;
+  const obj = readJson(file);
+  const v = obj && typeof obj === 'object' && !Array.isArray(obj) ? checkSigned(file, obj) : { ok: false, why: "it isn't a JSON object" };
+  if (v.hold) {
+    fs.rmSync(file, { force: true });
+    log(`${rel(file)}: taken without a check (${v.hold})`);
+    return obj;
+  }
+  if (!v.ok) {
+    // An older nextlevel's update (a Go back, an older candidate) writes its stops unsigned. This version left the
+    // owner's signed note before handing over to it (markAway): while that note stands, the update's stop is taken.
+    const k = signingKey();
+    if (kind !== 'ui-open' && obj?.by === 'update' && obj.sig === undefined && k.key && awayStanding(ROOT, AGENTS_HOME, k.key)) {
+      fs.rmSync(file, { force: true });
+      log(`${rel(file)}: taken unsigned, from the update to an older nextlevel that the owner's note names`);
+      return obj;
+    }
+    untraced({ file, kind, why: v.why || 'its signature fails', what: ASK_WORDS[kind] });
+    fs.rmSync(file, { force: true });
+    return null;
+  }
+  fs.rmSync(file, { force: true });
+  const mine = obj.for && typeof obj.for === 'object' && obj.for.pid === me.pid && obj.for.startedAt === me.startedAt;
+  const fresh = typeof obj.rid === 'string' && obj.rid && !asksTaken.has(obj.rid);
+  if (!mine || !fresh) {
+    // (nextlevel signed it, so no forgery: a copy of an older one, or one that came after its process ended)
+    log(`${rel(file)}: not acted on (${mine ? 'it was acted on already' : 'it is for another process: a copy of an older request, or one that came too late'}): ${ASK_WORDS[kind]}`);
+    return null;
+  }
+  asksTaken.add(obj.rid);
+  return obj;
+}
 
 async function stoppedFromOutside(s, run) {
   guardClose(`worker:${s.id}`);
@@ -7853,9 +7903,9 @@ async function cmdRun(argv) {
   };
   process.on('SIGINT', onInterrupt);
   for (let tick = 0; !stopping; tick++) {
-    if (fs.existsSync(STOPFILE)) {
-      const by = readJson(STOPFILE)?.by;
-      fs.rmSync(STOPFILE, { force: true });
+    const stopAsk = takeRequestOf(STOPFILE, 'hub-stop', { pid: process.pid, startedAt });
+    if (stopAsk) {
+      const by = stopAsk.by;
       log(by === 'update' ? 'nextlevel is updating: this hub stops, and the hub goes on in a new window (or in the background) on the new version' : 'stop requested from the dashboard');
       break;
     }
@@ -9222,7 +9272,7 @@ function startHub(say) {
 async function stopHub(say) {
   const h = readJson(HUBFILE);
   if (!h || !alive(h.pid)) return say('The hub is not running.');
-  writeJson(STOPFILE, { at: now(), by: 'dashboard' });
+  writeAsk(STOPFILE, { by: 'dashboard', for: { pid: h.pid, startedAt: h.startedAt } });
   for (let i = 0; i < 60 && fs.existsSync(STOPFILE) && alive(h.pid); i++) await sleep(250);
   if (fs.existsSync(STOPFILE) && alive(h.pid)) {
     fs.rmSync(STOPFILE, { force: true });
@@ -9286,6 +9336,8 @@ function dashboardApi() {
     stateDir: DIR,
     bin: BIN,
     toolRoot: TOOL_ROOT,
+    // a stop or a reopen asked of this dashboard, checked (signed, for this process, once): 2B-1b9
+    takeAsk: (file, kind, me) => takeRequestOf(file, kind, me),
     windows: IS_WIN,
     secrets: () => Object.values(parseEnvFile(path.join(ROOT, '.env'))).filter(Boolean),
     cards: { view: cardsView, note: noteAction, handoff: handoffAction },
@@ -9356,7 +9408,7 @@ function dashboardApi() {
 
 async function cmdUi(argv) {
   const a = commandArgs('ui', argv);
-  const running = await reopenDashboard(DIR);
+  const running = await reopenDashboard(DIR, writeAsk);
   if (running) return console.log(`The dashboard for this project is already running: ${reopenedHow(running)}`);
   // What it starts doesn't check for updates as it starts (the page's own files are read once, at start)
   if (!updatesOff()) process.env.NEXTLEVEL_NO_UPDATE = CHECKED;
@@ -9387,7 +9439,7 @@ const reopenedHow = (r) =>
 // START.cmd -> d: the dashboard in its own window, which opens the browser; or the one already running.
 async function cmdDashboardWindow() {
   refuseForAgents('The dashboard');
-  const running = await reopenDashboard(DIR);
+  const running = await reopenDashboard(DIR, writeAsk);
   if (running) return console.log(`The dashboard was already running: ${reopenedHow(running)}`);
   if (IS_WIN) {
     openWindow(`${NAME} dashboard`, process.execPath, [BIN, 'ui'], { keepOpen: true, env: childEnv() });

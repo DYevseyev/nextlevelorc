@@ -45,7 +45,8 @@ import { TOOL_ROOT } from './lib/project.mjs';
 import { judgeTags, newerReleases, readSeen } from './lib/releases.mjs';
 import { checkReleases, fetchTool } from './lib/update.mjs';
 import { runsVersion } from './lib/runreg.mjs';
-import { STORES_SIGNED, markAway, storesLevelOf } from './lib/sign.mjs';
+import { STORES_SIGNED, markAway, projectSigningKey, sign, stateName, storesLevelOf } from './lib/sign.mjs';
+import { clockIso } from './lib/clock.mjs';
 import { agentsHome } from './lib/ancestry.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { runningScan } from './lib/securityscan.mjs';
@@ -597,6 +598,19 @@ async function stepBackup(id, p) {
   setStep(id, 'backup', 'running', said.join('; ') || 'no project sets a backup branch');
   return null;
 }
+// A stop for a running hub or dashboard, signed with the project's key and naming the process it is for (2B-1b9: a hub
+// that checks takes no other; an older one reads only `by` and `to`). A project with no key yet has a hub from before
+// requests were signed: its stop goes unsigned.
+function writeStop(root, name, running, to) {
+  const body = { at: now(), by: 'update', to, for: { pid: running.pid, startedAt: running.startedAt }, rid: randomBytes(8).toString('hex') };
+  let k = {};
+  try {
+    k = projectSigningKey(root, { home: agentsHome({ toolRoot: TOOL_ROOT }) });
+  } catch {
+    // unsigned, below
+  }
+  fs.writeFileSync(path.join(stateDirOf(root), name), JSON.stringify(k.key ? sign(body, { key: k.key, name: stateName(name), by: 'owner', at: clockIso() }) : body));
+}
 async function stepStop(id, p) {
   const hubs = {};
   const dashboards = {};
@@ -604,12 +618,12 @@ async function stepStop(id, p) {
     const h = hubOf(root);
     if (h) {
       hubs[root] = { window: !!h.window, argv: Array.isArray(h.argv) ? h.argv : [] };
-      fs.writeFileSync(path.join(stateDirOf(root), 'hub-stop.json'), JSON.stringify({ at: now(), by: 'update', to: p.to }));
+      writeStop(root, 'hub-stop.json', h, p.to);
     }
     const u = uiOf(root);
     if (u) {
       dashboards[root] = { window: !!u.window, open: u.open !== false };
-      fs.writeFileSync(path.join(stateDirOf(root), 'ui-stop.json'), JSON.stringify({ at: now(), by: 'update', to: p.to }));
+      writeStop(root, 'ui-stop.json', u, p.to);
     }
   }
   // (merged with what an earlier try stopped: Try again after a hub that didn't stop must still start the others again)

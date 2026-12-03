@@ -27,7 +27,7 @@ import { startProxy } from '../src/lib/testerproxy.mjs';
 import { DPAPI_OPEN, DPAPI_SEAL, forgetCache, listPersonas, readPersona, redactionValues, setPersona, systemPowerShellPath, vaultFile } from '../src/lib/vault.mjs';
 import { parseYamlSubset } from '../src/lib/yamlsub.mjs';
 import { notify } from '../src/notify.mjs';
-import { makeProject, waitUntil, writeSignedStore } from './helpers.mjs';
+import { askHubStop, makeProject, waitUntil, writeSignedStore } from './helpers.mjs';
 import { client, request as uiRequest, startUi, stopUi } from './ui-helpers.mjs';
 import { SPA_TOKEN, startWebApp, USERS } from './stubs/webapp.mjs';
 
@@ -505,7 +505,7 @@ test('the tester off: the hub, status and the doctor are as before; a commit wit
       assert.match(r.out, /held notes\.txt: it has the value of admin on staging \(password\) from the tester's sign-ins/);
       assert.ok(!r.out.includes(USERS.admin.password));
     } finally {
-      fs.writeFileSync(p.state('hub-stop.json'), '{}');
+      askHubStop(p);
       await waitUntil('the hub to stop', () => bg.exitCode !== null);
     }
   } finally {

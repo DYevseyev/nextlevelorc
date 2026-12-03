@@ -37,7 +37,7 @@ export const storeCopyFile = (root, home, name) => path.join(guardDir(root, home
 // candidate), this version leaves a signed note in the guard's folder (stores-away.json), and the hub of a version that
 // signs them, finding it, takes the stores as they are once more (the design's "Going forward again"). The note carries
 // a number one above the count in seen.json, which the hub raises as it takes it: a copy of an old note is refused.
-export const STORES_SIGNED = 6; // 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6). 5: jobs' job.json (2B-1b7). 6: jobs' run.json (2B-1b8)
+export const STORES_SIGNED = 7; // 7: the stop and reopen requests (hub-stop.json, ui-stop.json, ui-open.json: not stores, but an older version's update writes its stops unsigned, 2B-1b9). 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6). 5: jobs' job.json (2B-1b7). 6: jobs' run.json (2B-1b8)
 export const awayFile = (root, home) => path.join(guardDir(root, home), 'stores-away.json');
 // The number a version's folder says (read from its file, never its code run here): 0 for one from before, or unreadable
 export function storesLevelOf(versionDir) {
@@ -68,6 +68,19 @@ export function markAway(root, { home, to = '', level = 0, at = new Date().toISO
   fs.writeFileSync(tmp, `${JSON.stringify(sign({ n, to: String(to).slice(0, 80), level: Number.isSafeInteger(level) && level >= 0 ? level : 0 }, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json', by: 'owner', at }), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   fs.renameSync(tmp, file);
   return { written: n };
+}
+// Whether the owner's note stands now: signed, its number the next the hub's memory takes (not a copy of a used one), and
+// for a version that signs less than this one. -> the note, or null. Read from the files, for any process of the owner's.
+export function awayStanding(root, home, key) {
+  try {
+    const note = JSON.parse(fs.readFileSync(awayFile(root, home), 'utf8'));
+    const seen = JSON.parse(fs.readFileSync(seenFile(root, home), 'utf8'));
+    if (!verify(note, { key, purpose: 'guard', name: 'guard:stores-away.json' }).ok || !verify(seen, { key, purpose: 'guard', name: 'guard:seen.json' }).ok) return null;
+    const taken = Number.isSafeInteger(seen.away) && seen.away >= 0 ? seen.away : 0;
+    return note.n === taken + 1 && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED ? note : null;
+  } catch {
+    return null;
+  }
 }
 const emptySeen = (key, at) => `${JSON.stringify(sign({ seqs: {} }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at }), null, 2)}\n`;
 const emptyActed = (key, at) => `${JSON.stringify(sign({ ids: {} }, { key, purpose: 'guard', name: 'guard:acted.json', by: 'hub', at }), null, 2)}\n`;

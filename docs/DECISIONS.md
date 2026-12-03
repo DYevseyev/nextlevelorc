@@ -2284,3 +2284,17 @@ One entry each: date, decision, why, alternatives.
   the new attempt's (its number was the last the hub took). Now the hub signs a record with no process in it, with the
   next number, and "started" means "the record names a process". Alternative: delete the file and raise the hub's number
   alone (a store with a number and no content, which every reader of the memory would have to know about).
+- 2026-12-03 — **A stop or a reopen names its process instead of an age limit** (FR-017 part 2B, 2B-1b9). The design
+  gave `ui-open.json` and the stop requests the triggers' rule: set aside when first seen more than 10 minutes after
+  they were signed. A signed stop copied and put back inside those minutes would still stop the hub the update had
+  just started again. Each now carries `for` (the pid and start time from `hub.json` or `ui.json`) and an id: a copy
+  reaches another process, or the same one twice, and is dropped. No clock is involved, so the tests' clock and a PC
+  whose clock moved change nothing. A signed one that isn't for the process is logged, with no card: nextlevel wrote
+  it, so it is no forgery.
+- 2026-12-03 — **`STORES_SIGNED` counts the stop requests too (7)** (2B-1b9). They aren't stores, but the number is what
+  one version reads from another's folder to know what it signs, and what the owner's note before a Go back carries.
+  An older version's update writes its stops unsigned and would wait five minutes and pause, with a card and a phone
+  message about a forgery that isn't one. The hub takes that unsigned stop only while the signed note stands (written
+  with the key, its number the next the hub's memory takes). Cost: a Go back from this version to the one before it
+  now leaves the note, so the hub that comes back takes the stores as they are once more, though that version signed
+  them. Alternative: a second number for requests, and a second note with its own life; not worth it for one step.

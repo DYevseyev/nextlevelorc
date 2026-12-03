@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CONSOLE_INPUT, runInConsole } from '../src/lib/console.mjs';
-import { fileExists, makeProject } from './helpers.mjs';
+import { askHubStop, fileExists, makeProject } from './helpers.mjs';
 
 const say = (...a) => console.log(...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +54,7 @@ try {
   say(`hub.log:\n${fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '(none)'}`);
   // nextlevel's own processes only: other programs' command lines can hold keys
   say(`nextlevel's processes now: ${ps("Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Where-Object { $_.CommandLine -match 'nextlevel' } | ForEach-Object { \"$($_.ProcessId) $($_.Name) $($_.CommandLine)\" } | Out-String") || '(none)'}`);
-  fs.writeFileSync(p.state('hub-stop.json'), '{}');
+  askHubStop(p);
   await sleep(2000);
   bg.kill();
 } finally {

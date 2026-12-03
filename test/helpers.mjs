@@ -451,6 +451,21 @@ export function writeSignedRequest(p, rel, obj, { by = 'owner', at = new Date().
   fs.writeFileSync(file, JSON.stringify(sign(obj, { key, name: stateName(rel), by, at })));
 }
 
+// A stop asked of the project's running hub, or dashboard, as nextlevel's own would ask (2B-1b9): signed, and naming the
+// process it is for (from hub.json or ui.json). A hub takes no other; with none running, nothing is written.
+const askStop = (p, name, record) => {
+  let running = null;
+  try {
+    running = JSON.parse(fs.readFileSync(p.state(record), 'utf8'));
+  } catch {
+    return false;
+  }
+  writeSignedRequest(p, name, { at: new Date().toISOString(), by: 'dashboard', for: { pid: running.pid, startedAt: running.startedAt }, rid: `test-${Math.random().toString(36).slice(2, 12)}` });
+  return true;
+};
+export const askHubStop = (p) => askStop(p, 'hub-stop.json', 'hub.json');
+export const askUiStop = (p) => askStop(p, 'ui-stop.json', 'ui.json');
+
 // A store written as the hub itself would write it (FR-017 part 2B, 2B-1b2): signed with the project's key, its number
 // one above the file's own. For tests that plant what "the last hub left"; one written without this isn't the hub's, and
 // a running hub sets it aside and puts its last good one back. `rel`: rounds.json, closed.json, settings.json, jobs/<id>/status.json.

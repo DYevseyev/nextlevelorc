@@ -9,7 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { guardDir } from '../src/lib/guard.mjs';
-import { hubRounds, makeProject, processesGone, waitUntil, writeSignedStore } from './helpers.mjs';
+import { askHubStop, hubRounds, makeProject, processesGone, waitUntil, writeSignedStore } from './helpers.mjs';
 import { client, startUi, stopUi } from './ui-helpers.mjs';
 
 const AGY = { STUB_AGY_VERSION: '1.4.0' };
@@ -158,7 +158,7 @@ async function fakeNtfy() {
 }
 async function stopHub(p, bg) {
   if (!bg || bg.exitCode !== null) return;
-  fs.writeFileSync(p.state('hub-stop.json'), '{}');
+  askHubStop(p);
   await new Promise((resolve) => {
     const t = setTimeout(() => {
       bg.kill();
