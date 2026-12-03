@@ -37,7 +37,7 @@ export const storeCopyFile = (root, home, name) => path.join(guardDir(root, home
 // candidate), this version leaves a signed note in the guard's folder (stores-away.json), and the hub of a version that
 // signs them, finding it, takes the stores as they are once more (the design's "Going forward again"). The note carries
 // a number one above the count in seen.json, which the hub raises as it takes it: a copy of an old note is refused.
-export const STORES_SIGNED = 4; // 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6)
+export const STORES_SIGNED = 5; // 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6). 5: jobs' job.json (2B-1b7)
 export const awayFile = (root, home) => path.join(guardDir(root, home), 'stores-away.json');
 // The number a version's folder says (read from its file, never its code run here): 0 for one from before, or unreadable
 export function storesLevelOf(versionDir) {
@@ -242,3 +242,16 @@ export function verify(obj, { key, purpose = 'requests', name } = {}) {
 
 // The name a request file is signed under: its path under .nextlevel/, with forward slashes
 export const stateName = (rel) => `state:${String(rel).split(path.sep).join('/')}`;
+
+// A store as it is now: what was read, and whether there is none. Asked once, together: a record written between a
+// read that found none and a later look at the folder would be called "gone" though it is whole, and one read during
+// another process's rename (Windows) "not JSON". Found nothing though the file is there: read once more.
+export function readNow(file, read, exists = fs.existsSync) {
+  let raw = read(file);
+  let none = raw === null && !exists(file);
+  if (raw === null && !none) {
+    raw = read(file);
+    none = raw === null && !exists(file);
+  }
+  return { raw, none };
+}

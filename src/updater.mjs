@@ -235,10 +235,21 @@ const binOf = (name) => (name ? path.join(versionPath(name), 'bin', 'nextlevel.m
 const fromBinOf = (p) => (p.from && fs.existsSync(binOf(p.from)) ? binOf(p.from) : BIN);
 // A file a plan names for going back: a path in the project, and a commit
 const safeRel = (f) => typeof f === 'string' && f !== '' && !path.isAbsolute(f) && !f.split(/[\\/]/).includes('..') && !/[\0:]/.test(f);
-function runIn(root, bin, args, { timeoutMs = 10 * 60_000 } = {}) {
+function runIn(root, bin, args, { timeoutMs = 10 * 60_000, maxBuffer = 1024 * 1024 } = {}) {
   // (the jobs it queues are the update's own, which its hold lets through: never the hubs' or dashboards' environment)
-  const r = spawnSync(process.execPath, [bin, '--project', root, ...args], { cwd: root, env: ownerEnv(running ? { NEXTLEVEL_UPDATE_ID: running } : {}), encoding: 'utf8', windowsHide: true, timeout: timeoutMs });
+  const r = spawnSync(process.execPath, [bin, '--project', root, ...args], { cwd: root, env: ownerEnv(running ? { NEXTLEVEL_UPDATE_ID: running } : {}), encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer });
   return { code: r.status ?? 1, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
+}
+// A job's state as that project's nextlevel says it (`status --json`), or '' when it can't be had
+function jobStateOf(root, bin, job) {
+  // (every job the project ever ran is in the answer: about 170 bytes each, so Node's 1 MB would cut it near 6,000 jobs)
+  const r = runIn(root, bin, ['--no-update', 'status', '--json'], { timeoutMs: 2 * 60_000, maxBuffer: 256 * 1024 * 1024 });
+  try {
+    const jobs = JSON.parse(r.out.slice(r.out.indexOf('{'))).jobs;
+    return String((Array.isArray(jobs) ? jobs : []).find((j) => j?.id === job)?.state || '');
+  } catch {
+    return '';
+  }
 }
 function doctorOf(root, bin) {
   const r = runIn(root, bin, ['--no-update', 'doctor', '--json'], { timeoutMs: 5 * 60_000 });
@@ -575,7 +586,9 @@ async function stepBackup(id, p) {
     if (!job) return { text: `${projectName(root)}: the backup push to ${branch} wasn't queued`, output: q.out, canSkipBackup: true };
     const w = runIn(root, fromBinOf(p), ['wait', job, '--minutes', '10'], { timeoutMs: 11 * 60_000 });
     // (wait ends when the job does, however it ended: the job's own state says whether the push went out)
-    const pushed = readJson(path.join(stateDirOf(root), 'jobs', job, 'status.json'))?.state === 'done';
+    // (asked of the project's own nextlevel, which reads the job's record checked: a status.json written by hand
+    // must not stand for a backup that went out)
+    const pushed = jobStateOf(root, fromBinOf(p), job) === 'done';
     if (w.code !== 0 || !pushed || /card|held|approv/i.test(w.out)) return { text: `${projectName(root)}: the backup push of ${cfg.baseBranch || 'main'} to ${branch} didn't go through: nothing was changed`, output: w.out, canSkipBackup: true };
     said.push(`${projectName(root)}: ${cfg.baseBranch || 'main'} pushed to ${branch}`);
   }

@@ -11,7 +11,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { guardDir } from '../src/lib/guard.mjs';
 import { ownerNeeds, taskAlerts } from '../src/lib/overview.mjs';
-import { STORES_SIGNED, awayFile, canonical, keyFile, markAway, markStores, markerFile, newSigningKey, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesLevelOf, storesStarted, verify } from '../src/lib/sign.mjs';
+import { STORES_SIGNED, awayFile, canonical, keyFile, markAway, markStores, markerFile, newSigningKey, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesLevelOf, storesStarted, verify, readNow } from '../src/lib/sign.mjs';
 import { projectKey } from '../src/lib/versions.mjs';
 import { fileExists, hubRounds, makeProject, waitUntil, writeSignedRequest } from './helpers.mjs';
 import { client, startUi, stopUi } from './ui-helpers.mjs';
@@ -741,7 +741,7 @@ test("a job's record (status.json): the ones there at the first look are taken a
     const key = projectSigningKey(p.repo, { home }).key;
     assert.match(hubLog(), /1 job record\(s\) taken as they are \(written before the hub signed them\); signed from now on/);
     assert.ok(verify(readJsonFile(p.jobFile('OLD-1', 'status.json')), { key, purpose: 'state', name: stateName('jobs/OLD-1/status.json') }).ok);
-    assert.equal(tryJson(seenFile(p.repo, home))?.jobs, true);
+    assert.equal(tryJson(seenFile(p.repo, home))?.jobs, 2);
     const file = p.jobFile('SG-11-fail', 'status.json');
     const name = stateName('jobs/SG-11-fail/status.json');
     const real = readJsonFile(file);
@@ -784,6 +784,95 @@ test("a job's record (status.json): the ones there at the first look are taken a
   } finally {
     p.cleanup();
   }
+});
+
+test("what a job runs (job.json): the ones there at the first look are taken once; then one changed by hand is set aside and the hub writes its own, a job's folder deleted whole comes back from the hub's copies, and one planted under a new name is nobody's", async () => {
+  const p = makeProject();
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const listed = () => JSON.parse(p.hub(['status', '--json']).out).jobs.map((j) => `${j.id}:${j.state}`);
+    // a job from before job records were signed
+    fs.mkdirSync(p.state('jobs', 'OLD-2'), { recursive: true });
+    fs.writeFileSync(p.jobFile('OLD-2', 'status.json'), JSON.stringify({ id: 'OLD-2', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: true, createdAt: '2026-11-01T10:00:00.000Z' }));
+    fs.writeFileSync(p.jobFile('OLD-2', 'job.json'), JSON.stringify({ id: 'OLD-2', type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 }));
+    p.spec('SG-21-fail', fileExists('fixed.txt'));
+    assert.equal(p.hub(['dispatch', 'SG-21-fail']).code, 0);
+    p.runUntilIdle();
+    const key = projectSigningKey(p.repo, { home }).key;
+    assert.match(hubLog(), /2 job record\(s\) taken as they are/);
+    assert.ok(verify(readJsonFile(p.jobFile('OLD-2', 'job.json')), { key, purpose: 'state', name: stateName('jobs/OLD-2/job.json') }).ok);
+    assert.equal(p.status('SG-21-fail').state, 'failed', hubLog());
+    const file = p.jobFile('SG-21-fail', 'job.json');
+    const name = stateName('jobs/SG-21-fail/job.json');
+    const real = readJsonFile(file);
+    assert.ok(verify(real, { key, purpose: 'state', name }).ok, 'signed by the hub');
+    assert.equal(tryJson(seenFile(p.repo, home)).seqs[name], real.sig.seq);
+    // changed by hand: a retry reads what the job ran with from the hub's copy, and the hub says the change and writes its own
+    const { sig, ...body } = real;
+    fs.writeFileSync(file, JSON.stringify({ ...body, feedback: ['planted'], resolved: { ...body.resolved, args: ['--other'] } }));
+    const again = p.hub(['retry', 'SG-21-fail', '--feedback', 'once more']);
+    assert.equal(again.code, 0, again.out);
+    p.runUntilIdle();
+    assert.match(hubLog(), /job\.json: not acted on, nextlevel can't trace it \(it has no signature\): what job SG-21-fail runs \(job\.json: its task, engine, arguments or command, as the hub wrote them\)/);
+    assert.equal(p.status('SG-21-fail').attempt, 2, hubLog());
+    const back = readJsonFile(file);
+    assert.ok(verify(back, { key, purpose: 'state', name }).ok);
+    assert.deepEqual(back.resolved.args, real.resolved.args);
+    assert.deepEqual(back.feedback, ['once more']);
+    assert.ok(fs.readdirSync(p.state('untraced')).some((f) => f.endsWith('-job.json')));
+    // the job's folder deleted whole: a command still lists the job, and the hub puts its record back
+    fs.rmSync(p.state('jobs', 'SG-21-fail'), { recursive: true, force: true });
+    assert.ok(listed().includes('SG-21-fail:done'), listed().join(' '));
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it is gone\): the record of job SG-21-fail/);
+    assert.equal(p.status('SG-21-fail').state, 'done');
+    assert.ok(listed().includes('SG-21-fail:done'));
+    // the jobs folder itself deleted: the same
+    fs.rmSync(p.state('jobs'), { recursive: true, force: true });
+    assert.ok(listed().includes('SG-21-fail:done'), listed().join(' '));
+    p.runUntilIdle();
+    assert.equal(p.status('SG-21-fail').state, 'done');
+    // planted under a new job's name: nobody's
+    fs.mkdirSync(p.state('jobs', 'GHOST-2'), { recursive: true });
+    fs.writeFileSync(p.jobFile('GHOST-2', 'job.json'), JSON.stringify({ id: 'GHOST-2', type: 'task', kind: 'code', engine: 'agy', attempt: 1 }));
+    assert.notEqual(p.hub(['retry', 'GHOST-2']).code, 0);
+    assert.ok(!listed().some((j) => j.startsWith('GHOST-2')));
+    // a memory a later version left (a level above this one's) is no first look again: a record planted then is nobody's
+    p.runUntilIdle();
+    const { sig: seenSig, ...seen } = tryJson(seenFile(p.repo, home));
+    assert.equal(seen.jobs, 2);
+    fs.writeFileSync(seenFile(p.repo, home), JSON.stringify(sign({ ...seen, jobs: 3 }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: seenSig.at })));
+    fs.mkdirSync(p.state('jobs', 'GHOST-3'), { recursive: true });
+    fs.writeFileSync(p.jobFile('GHOST-3', 'status.json'), JSON.stringify({ id: 'GHOST-3', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: false }));
+    assert.ok(!listed().some((j) => j.startsWith('GHOST-3')), 'a command never lists it');
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job GHOST-3/);
+    assert.ok(!fs.existsSync(p.jobFile('GHOST-3', 'status.json')));
+    assert.equal(tryJson(seenFile(p.repo, home)).jobs, 2);
+  } finally {
+    p.cleanup();
+  }
+});
+
+test("a store as it is now: one that appears between the read and the look at the folder is read once more; none is none, and one that can't be read is said so", () => {
+  const reads = (answers) => {
+    let n = 0;
+    return () => answers[Math.min(n++, answers.length - 1)];
+  };
+  // written between the read and the look: read again, and whole
+  assert.deepEqual(readNow('f', reads([null, { a: 1 }]), () => true), { raw: { a: 1 }, none: false });
+  // none at all
+  assert.deepEqual(readNow('f', reads([null]), () => false), { raw: null, none: true });
+  // there, and not JSON both times
+  assert.deepEqual(readNow('f', reads([null, null]), () => true), { raw: null, none: false });
+  // deleted between the two reads: none
+  assert.deepEqual(readNow('f', reads([null, null]), reads([true, false])), { raw: null, none: true });
+  // read at once: no second read
+  let n = 0;
+  assert.deepEqual(readNow('f', () => (n++, { b: 2 }), () => true), { raw: { b: 2 }, none: false });
+  assert.equal(n, 1);
 });
 
 test("a signing key that is gone, and settings.json written by hand with autopilot on: no round starts, and Home says what it waits for", async () => {

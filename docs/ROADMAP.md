@@ -16,8 +16,8 @@ field report that blocks someone comes first. `docs/HISTORY.md` has what is done
   signed note of it). Since 2B-1b3 the cards (`notes.json`, `handoff.json`) are signed by every writer, and a command
   never builds on one written by hand. Since 2B-1b4 `settings.json` (autopilot's switch, the holds, what you marked
   seen) is signed the same way, and with the project's key gone no autopilot round starts (2B-1b5). Since 2B-1b6 each job's
-  `status.json` is signed too: a task marked done by hand is set aside. Next: a job's `job.json` and `run.json`, then
-  the PC's files.
+  `status.json` is signed too: a task marked done by hand is set aside; since 2B-1b7 its `job.json` (what it runs) as
+  well, and a job's folder deleted whole is put back. Next: a job's `run.json`, then the PC's files.
 - **The agents as another Windows user** (FR-017 part 2B: a separate account, a container or WSL). Every agent runs as
   your own user today, so an engine without its own permission checks can read and write anything you can
   (`docs/KNOWN_ISSUES.md`, "What an agent running as the owner can still do"). This turns what stays open into walls.
