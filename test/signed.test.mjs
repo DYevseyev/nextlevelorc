@@ -741,7 +741,7 @@ test("a job's record (status.json): the ones there at the first look are taken a
     const key = projectSigningKey(p.repo, { home }).key;
     assert.match(hubLog(), /1 job record\(s\) taken as they are \(written before the hub signed them\); signed from now on/);
     assert.ok(verify(readJsonFile(p.jobFile('OLD-1', 'status.json')), { key, purpose: 'state', name: stateName('jobs/OLD-1/status.json') }).ok);
-    assert.equal(tryJson(seenFile(p.repo, home))?.jobs, 2);
+    assert.equal(tryJson(seenFile(p.repo, home))?.jobs, 3);
     const file = p.jobFile('SG-11-fail', 'status.json');
     const name = stateName('jobs/SG-11-fail/status.json');
     const real = readJsonFile(file);
@@ -842,15 +842,56 @@ test("what a job runs (job.json): the ones there at the first look are taken onc
     // a memory a later version left (a level above this one's) is no first look again: a record planted then is nobody's
     p.runUntilIdle();
     const { sig: seenSig, ...seen } = tryJson(seenFile(p.repo, home));
-    assert.equal(seen.jobs, 2);
-    fs.writeFileSync(seenFile(p.repo, home), JSON.stringify(sign({ ...seen, jobs: 3 }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: seenSig.at })));
+    assert.equal(seen.jobs, 3);
+    fs.writeFileSync(seenFile(p.repo, home), JSON.stringify(sign({ ...seen, jobs: 4 }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: seenSig.at })));
     fs.mkdirSync(p.state('jobs', 'GHOST-3'), { recursive: true });
     fs.writeFileSync(p.jobFile('GHOST-3', 'status.json'), JSON.stringify({ id: 'GHOST-3', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: false }));
     assert.ok(!listed().some((j) => j.startsWith('GHOST-3')), 'a command never lists it');
     p.runUntilIdle();
     assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job GHOST-3/);
     assert.ok(!fs.existsSync(p.jobFile('GHOST-3', 'status.json')));
-    assert.equal(tryJson(seenFile(p.repo, home)).jobs, 2);
+    assert.equal(tryJson(seenFile(p.repo, home)).jobs, 3);
+  } finally {
+    p.cleanup();
+  }
+});
+
+test("a worker's run (run.json): its own process signs it and the hub takes it; one written by hand is said and never acted on, a new attempt starts from a record that only waits, and the attempt before can't be put back", async () => {
+  const p = makeProject();
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    p.spec('SG-31-fail', fileExists('fixed.txt'));
+    assert.equal(p.hub(['dispatch', 'SG-31-fail']).code, 0);
+    p.runUntilIdle();
+    const key = projectSigningKey(p.repo, { home }).key;
+    const file = p.jobFile('SG-31-fail', 'run.json');
+    const name = stateName('jobs/SG-31-fail/run.json');
+    const first = readJsonFile(file);
+    assert.ok(verify(first, { key, purpose: 'state', name }).ok, "signed by the worker's own run");
+    assert.ok(Number.isInteger(first.pid) && first.endedAt);
+    assert.equal(tryJson(seenFile(p.repo, home)).seqs[name], first.sig.seq, 'the hub took it');
+    assert.equal(tryJson(seenFile(p.repo, home)).jobs, 3);
+    // written by hand (another process's pid, "ended well"): said when the next attempt starts, never acted on
+    const { sig, ...body } = first;
+    fs.writeFileSync(file, JSON.stringify({ ...body, pid: process.pid, enginePid: process.pid, exitCode: 0 }));
+    assert.equal(p.hub(['retry', 'SG-31-fail', '--feedback', 'once more']).code, 0);
+    p.runUntilIdle();
+    assert.match(hubLog(), /run\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job SG-31-fail's worker \(run\.json: its processes and how it ended, as its own run wrote them\)/);
+    assert.equal(p.status('SG-31-fail').attempt, 2, hubLog());
+    assert.equal(p.status('SG-31-fail').state, 'done', hubLog());
+    const second = readJsonFile(file);
+    assert.ok(verify(second, { key, purpose: 'state', name }).ok);
+    assert.ok(second.sig.seq > first.sig.seq + 1, 'the waiting record took a number of its own');
+    assert.notEqual(second.pid, process.pid);
+    // the first attempt's signed record put back: an older copy, set aside, the hub's own back
+    fs.writeFileSync(file, JSON.stringify(first));
+    assert.equal(p.hub(['retry', 'SG-31-fail', '--feedback', 'and again']).code, 0);
+    p.runUntilIdle();
+    assert.match(hubLog(), /run\.json: not acted on, nextlevel can't trace it \(it is an older copy: its number \d+ is below \d+, the last the hub took\)/);
+    assert.equal(p.status('SG-31-fail').attempt, 3, hubLog());
+    assert.ok(readJsonFile(file).sig.seq > second.sig.seq);
   } finally {
     p.cleanup();
   }

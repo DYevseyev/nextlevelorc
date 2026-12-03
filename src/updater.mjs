@@ -203,7 +203,9 @@ export function workIn(root) {
     if (!s || !['running', 'verifying'].includes(s.state)) continue;
     const job = readJson(path.join(dir, 'jobs', id, 'job.json')) || {};
     const type = s.type || job.type || 'task';
-    const run = readJson(path.join(dir, 'jobs', id, 'run.json'));
+    // (one with no process yet only says the attempt waits to start: as none)
+    const r = readJson(path.join(dir, 'jobs', id, 'run.json'));
+    const run = Number.isInteger(r?.pid) ? r : null;
     const going = type === 'task' ? (run ? !run.endedAt && alive(run.pid) : false) || (s.state === 'verifying' && hub) : !!hub;
     if (!going) continue;
     const min = s.startedAt ? Math.max(0, Math.round((Date.now() - Date.parse(s.startedAt)) / 60_000)) : 0;

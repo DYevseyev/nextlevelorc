@@ -132,7 +132,8 @@ export function activity(root) {
   for (const id of ids) {
     const s = readJson(path.join(jobs, id, 'status.json'));
     if (s?.state !== 'running') continue;
-    const run = readJson(path.join(jobs, id, 'run.json'));
+    const r = readJson(path.join(jobs, id, 'run.json'));
+    const run = Number.isInteger(r?.pid) ? r : null; // (one with no process yet only says the attempt waits to start)
     if (run ? !run.endedAt && alive(run.pid) : Date.now() - Date.parse(s.startedAt || 0) < 5 * 60_000) return `worker ${id} is running in ${root}`;
   }
   return '';

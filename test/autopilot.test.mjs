@@ -67,9 +67,9 @@ function stoppedTask(p, id, slot = 1) {
   const gone = () => Number(spawnSync(process.execPath, ['-e', 'process.stdout.write(String(process.pid))'], { encoding: 'utf8', windowsHide: true }).stdout);
   const at = new Date(Date.now() - 180_000).toISOString();
   fs.mkdirSync(path.dirname(p.jobFile(id, 'job.json')), { recursive: true });
-  fs.writeFileSync(p.jobFile(id, 'job.json'), JSON.stringify({ id, type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 }));
+  writeSignedStore(p, `jobs/${id}/job.json`, { id, type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 });
   // (run.json first: the hub reads the status at any moment)
-  fs.writeFileSync(p.jobFile(id, 'run.json'), JSON.stringify({ pid: gone(), startedAt: at }));
+  writeSignedStore(p, `jobs/${id}/run.json`, { pid: gone(), startedAt: at });
   writeSignedStore(p, `jobs/${id}/status.json`, { id, type: 'task', kind: 'code', state: 'running', slot, attempt: 1, engine: 'agy', startedAt: at, acked: false, launch: { mode: 'console', token: 't', at } });
 }
 const statusJson = (p, env = {}) => JSON.parse(p.hub(['status', '--json'], { extraEnv: env }).out);

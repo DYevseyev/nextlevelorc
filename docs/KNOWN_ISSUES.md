@@ -1151,8 +1151,8 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   that looks for it can sign. The agents' own Windows account (layer 2) closes that. Until then the signature stops a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
-- **Only requests, five stores and each job's `status.json` and `job.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
-  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) and `jobs/<id>/job.json` (2B-1b7) are (below); a job's `run.json` and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
+- **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
+  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
   `ui-open.json`, the stop requests and scan and tester requests.
 - **Requests from before the update** are unsigned, so they are set aside on the card: ask again for what you want.
 - **A lost key stops requests.** If `~/.nextlevel/keys/<project>.key` goes, or is changed, the hub acts on no request
@@ -1180,9 +1180,14 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   (the task, its engine and arguments, a check's command) is the same: the hub writes it signed, the worker's run and
   every command read it checked, and a change by hand is noticed when the job is next read for a start, a retry or a
   check, not before; a job's folder deleted whole is listed from the hub's memory and put back; and the update's backup
-  step asks the project's own nextlevel for the push's state (`status --json`) instead of reading the file. Not
-  covered: its `run.json` (next), a record overwritten between a dispatch and the hub's first look at it (there is no
-  copy yet: the job starts as if it were new), and the readers that only look, which read the file as it is (the daily
+  step asks the project's own nextlevel for the push's state (`status --json`) instead of reading the file. Since 2B-1b8 its `run.json`
+  (the worker's process and its engine's, and how the run ended) is signed by the worker's own run, which the hub
+  starts: the hub stops processes and ends attempts only by a record it can check, a new attempt starts from a signed
+  record that only says it waits (so the attempt before can't be put back), and one written by hand is said when the
+  job is next started or read. Not
+  covered: a record overwritten between a dispatch and the hub's first look at it (there is no
+  copy yet: the job starts as if it were new), the signed `job.json` of the attempt before put back between a retry's
+  write and the hub's read of it, and the readers that only look, which read the file as it is (the daily
   report's task counts, the update's wait for running work, the doctor's `project.plans`). Two writers at the same
   moment can sign the same number; the hub's copy is then one write behind until the next write. The hub's memory keeps one number per job for good: a few dozen bytes each. (A record that appears between the hub's read and its look at the folder is read once more, so a job dispatched at that moment isn't set aside as gone.)
 - **With the signing key gone** (deleted though the project had one, unreadable, or not the recorded one) the stores

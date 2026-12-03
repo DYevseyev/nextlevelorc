@@ -329,7 +329,16 @@ job). `STORES_SIGNED` is 5.
 - `removeJob` signs `removed` into `job.json` too when there was one.
 - `readNow` (`src/lib/sign.mjs`) is the one read both `readStore` and `writeStore` judge a store by: what was read
   and whether there is none, asked together, read once more when nothing was read though the file is there.
-Next (2B-1b8 on): a job's `run.json` (written by the worker's own process: the pids the hub stops), the PC's files and the launcher's
+As built (2B-1b8, a worker's run): `jobs/<id>/run.json`, written by the process the hub starts for an attempt
+(`_run`), which has the key like every nextlevel process of the owner's. `STORES_SIGNED` is 6, the memory's `jobs` 3.
+- `jobRun` and `writeJobRun` go through the stores' check under `state:jobs/<id>/run.json`. `jobRun` gives a record
+  only when it names a process (`pid`): everything that asked "is there a run.json" asks that.
+- Before a new attempt the hub no longer deletes the file: it signs one that only says the attempt waits (`resetRun`),
+  with the next number, so the signed record of the attempt before is an older copy from then on. The update's wait
+  for running work reads the file as it is and takes one without a process as none.
+- A record written by hand (another program's pid, an end that didn't happen) is never read by the hub: it gets its
+  own last good copy, and says so.
+Next (2B-1b9 on): the PC's files and the launcher's
 check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's

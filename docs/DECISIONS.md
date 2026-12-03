@@ -2278,3 +2278,9 @@ One entry each: date, decision, why, alternatives.
   job for ever. What matters is that nothing acts on a forged one: every reader goes through `jobSpec`, which gives the
   hub's copy. `seen.json`'s `jobs` became a level (`true`, then `2`) rather than a second flag, so the next record kind
   (`run.json`) is one more number.
+- 2026-12-03 — **A new attempt writes a waiting run record instead of deleting `run.json`** (FR-017 part 2B, 2B-1b8).
+  The hub used to delete the file before each attempt and take "no file" for "not started". With the file signed, a
+  deleted one is a record gone by hand, and the signed record of the attempt before, put back, would have passed as
+  the new attempt's (its number was the last the hub took). Now the hub signs a record with no process in it, with the
+  next number, and "started" means "the record names a process". Alternative: delete the file and raise the hub's number
+  alone (a store with a number and no content, which every reader of the memory would have to know about).

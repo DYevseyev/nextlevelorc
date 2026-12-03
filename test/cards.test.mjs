@@ -304,9 +304,9 @@ test('autopilot wakes the orchestrator for a new note even while the workers are
   try {
     const at = new Date().toISOString();
     fs.mkdirSync(p.state('jobs', 'M10-02-busy'), { recursive: true });
-    fs.writeFileSync(p.jobFile('M10-02-busy', 'job.json'), JSON.stringify({ id: 'M10-02-busy', type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 }));
+    writeSignedStore(p, 'jobs/M10-02-busy/job.json', { id: 'M10-02-busy', type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 });
     writeSignedStore(p, 'jobs/M10-02-busy/status.json', { id: 'M10-02-busy', type: 'task', kind: 'code', engine: 'agy', state: 'running', slot: 1, attempt: 1, startedAt: at, acked: false });
-    fs.writeFileSync(p.jobFile('M10-02-busy', 'run.json'), JSON.stringify({ pid: busy.pid, startedAt: at }));
+    writeSignedStore(p, 'jobs/M10-02-busy/run.json', { pid: busy.pid, startedAt: at });
     writeSignedStore(p, 'settings.json', { autopilot: true });
     const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
     const until = async (test, what, ms = 60_000) => {

@@ -37,7 +37,7 @@ export const storeCopyFile = (root, home, name) => path.join(guardDir(root, home
 // candidate), this version leaves a signed note in the guard's folder (stores-away.json), and the hub of a version that
 // signs them, finding it, takes the stores as they are once more (the design's "Going forward again"). The note carries
 // a number one above the count in seen.json, which the hub raises as it takes it: a copy of an old note is refused.
-export const STORES_SIGNED = 5; // 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6). 5: jobs' job.json (2B-1b7)
+export const STORES_SIGNED = 6; // 1: rounds.json, closed.json (2B-1b2). 2: the cards, notes.json and handoff.json (2B-1b3). 3: settings.json (2B-1b4). 4: jobs' status.json (2B-1b6). 5: jobs' job.json (2B-1b7). 6: jobs' run.json (2B-1b8)
 export const awayFile = (root, home) => path.join(guardDir(root, home), 'stores-away.json');
 // The number a version's folder says (read from its file, never its code run here): 0 for one from before, or unreadable
 export function storesLevelOf(versionDir) {
