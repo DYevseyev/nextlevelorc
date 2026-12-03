@@ -862,9 +862,14 @@ test("a worker's run (run.json): its own process signs it and the hub takes it; 
     p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
     const home = p.env.HOME;
     const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    p.runUntilIdle(); // (the hub's first look: from here a record with no number must be signed)
     p.spec('SG-31-fail', fileExists('fixed.txt'));
     assert.equal(p.hub(['dispatch', 'SG-31-fail']).code, 0);
+    // planted before the first attempt, where the hub has no number yet: set aside and said, and the worker starts
+    fs.writeFileSync(p.jobFile('SG-31-fail', 'run.json'), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() }));
     p.runUntilIdle();
+    assert.match(hubLog(), /run\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job SG-31-fail's worker/);
+    const planted = (hubLog().match(/run\.json: not acted on/g) || []).length;
     const key = projectSigningKey(p.repo, { home }).key;
     const file = p.jobFile('SG-31-fail', 'run.json');
     const name = stateName('jobs/SG-31-fail/run.json');
@@ -879,6 +884,7 @@ test("a worker's run (run.json): its own process signs it and the hub takes it; 
     assert.equal(p.hub(['retry', 'SG-31-fail', '--feedback', 'once more']).code, 0);
     p.runUntilIdle();
     assert.match(hubLog(), /run\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job SG-31-fail's worker \(run\.json: its processes and how it ended, as its own run wrote them\)/);
+    assert.equal((hubLog().match(/run\.json: not acted on/g) || []).length, planted + 1);
     assert.equal(p.status('SG-31-fail').attempt, 2, hubLog());
     assert.equal(p.status('SG-31-fail').state, 'done', hubLog());
     const second = readJsonFile(file);

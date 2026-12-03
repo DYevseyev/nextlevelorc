@@ -485,6 +485,7 @@ const jobRun = (id) => {
 };
 const writeJobRun = (id, run) => writeStore(runFile(id), run);
 function resetRun(id, attempt) {
+  jobRun(id); // (read first: one written by hand where the hub has no number yet is set aside and said, not just replaced)
   if (fs.existsSync(runFile(id)) || seenLook().map.has(storeName(runFile(id)))) writeJobRun(id, { id, attempt, waiting: now() });
 }
 // What a job runs (jobs/<id>/job.json: the task, its engine and arguments, a check's command, a git job's operation):
@@ -8020,6 +8021,9 @@ async function cmdRunTask(id) {
     stdin = input.stdin;
   }
   writeJobRun(id, { pid: process.pid, startedAt });
+  // (its engine's process and its end are written only while the record is still this run's: an earlier attempt's run
+  // that lived on must not end the attempt after it)
+  const mine = () => jobRun(id)?.pid === process.pid;
   if (IS_WIN) process.title = `${NAME} worker - ${id}`;
   const out = engineLog(path.join(d, 'worker.log'), eng, { echo: !!windowMode });
   out.line(`${NAME} worker · task ${id} · attempt ${job.attempt} · ${eng.title}${profile.name ? ` (profile ${profile.name})` : ''} · slot ${process.env.NEXTLEVEL_SLOT}`);
@@ -8032,7 +8036,7 @@ async function cmdRunTask(id) {
   const finish = async ({ exitCode, timedOut = false, error = '' }) => {
     out.line(`\nWorker finished (exit ${exitCode}${timedOut ? ', time limit' : ''}). The hub is checking its work now.`);
     const shown = (l) => oneLineOf(eng.readable?.(l) ?? l);
-    writeJobRun(id, { pid: process.pid, startedAt, endedAt: now(), exitCode, timedOut, ...(error ? { error } : {}), ...(exitCode !== 0 && out.lastLine() ? { lastLine: shown(out.lastLine()) } : {}) });
+    if (mine()) writeJobRun(id, { pid: process.pid, startedAt, endedAt: now(), exitCode, timedOut, ...(error ? { error } : {}), ...(exitCode !== 0 && out.lastLine() ? { lastLine: shown(out.lastLine()) } : {}) });
     if (!windowMode) return;
     const reported = [TASK_DIR, ...TASK_DIRS].some((t) => fs.existsSync(path.join(slot, t, 'RESULT.md')));
     try {
@@ -8093,7 +8097,7 @@ async function cmdRunTask(id) {
   }
   // The engine's own process goes into run.json too: a worker whose whole tree is gone without a report was stopped
   // from outside (FR-013), which the hub tells apart from one that is still at work
-  const onSpawn = (pid) => writeJobRun(id, { pid: process.pid, enginePid: pid, engineAt: now(), startedAt });
+  const onSpawn = (pid) => mine() && writeJobRun(id, { pid: process.pid, enginePid: pid, engineAt: now(), startedAt });
   return finish(await engineRun(profile, bin, args, { cwd: slot, env, out, limitMin: job.timeoutMin + CFG.graceMin, stdin, onSpawn }));
 }
 // What an engine's adapter may read to find the owner's own add-ons (engines/index.mjs workerIsolation)
