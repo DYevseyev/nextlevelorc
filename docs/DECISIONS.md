@@ -2272,3 +2272,9 @@ One entry each: date, decision, why, alternatives.
   Alternatives: reset the hub's memory in the updater's switch step (runs the older version's code on a Go back, and the
   channel command switches without the updater); tell from `hub.json` or the run registry that an older version ran
   (unsigned, one in the project: a worker could write "an older version ran" and have its stores taken).
+- 2026-12-03 — **A job's `job.json` is checked when it is used, not at every tick** (FR-017 part 2B, 2B-1b7). The hub reads every
+  job's `status.json` at each look anyway, so a forged one is found within a tick. Nothing reads a finished job's
+  `job.json` until a retry, a start or a check, and reading every one each tick would cost a file read and an HMAC per
+  job for ever. What matters is that nothing acts on a forged one: every reader goes through `jobSpec`, which gives the
+  hub's copy. `seen.json`'s `jobs` became a level (`true`, then `2`) rather than a second flag, so the next record kind
+  (`run.json`) is one more number.

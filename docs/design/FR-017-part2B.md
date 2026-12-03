@@ -315,7 +315,21 @@ worker's attempt, and by commands. `STORES_SIGNED` is 4.
   doesn't read it per job.
 - Not yet: `job.json` (its `resolved` arguments start the engine), `run.json` (the pids the hub stops), process
   records, the guard's records.
-Next (2B-1b7 on): a job's `job.json` and `run.json` (raising `STORES_SIGNED`), the PC's files and the launcher's
+As built (2B-1b7, what a job runs): `jobs/<id>/job.json`, written only by the hub (a task's start, a check, a git
+job). `STORES_SIGNED` is 5.
+- `jobSpec` and `writeJob` go through the stores' check under `state:jobs/<id>/job.json`. `seen.json`'s `jobs` says
+  how far the first look went: `true` for `status.json`, `2` for `job.json` too, so a hub that took the status
+  records under 2B-1b6 takes the `job.json` files that are there once more and no status record again.
+- Nothing reads a finished job's `job.json` at every tick, so a change by hand is found when the job is read: a retry
+  (the command reads the hub's copy), a start (the hub's write says what it wrote over), a check of the work.
+- `allJobs` lists the folders and the jobs the hub's memory has a status number for: a folder deleted whole is read,
+  said and put back like a record alone (the review's LOW 2).
+- The updater's backup step no longer reads the push job's `status.json` itself: it asks the project's nextlevel
+  (`status --json`), which reads it checked (LOW 1).
+- `removeJob` signs `removed` into `job.json` too when there was one.
+- `readNow` (`src/lib/sign.mjs`) is the one read both `readStore` and `writeStore` judge a store by: what was read
+  and whether there is none, asked together, read once more when nothing was read though the file is there.
+Next (2B-1b8 on): a job's `run.json` (written by the worker's own process: the pids the hub stops), the PC's files and the launcher's
 check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's

@@ -129,7 +129,7 @@ import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
-import { STORES_SIGNED, awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify } from './lib/sign.mjs';
+import { STORES_SIGNED, awayFile, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify, readNow } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
 import { UNDO_MS, acceptState, acceptWords, awaitsOwner, cardStore, eventsOf, firstLine, noteGroups, unreadAnswer } from './lib/cards.mjs';
@@ -470,9 +470,19 @@ const jobStatus = (id) => {
 // would stand for it.
 function removeJob(id) {
   const d = jobDir(id);
-  for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (f !== 'status.json') fs.rmSync(path.join(d, f), { recursive: true, force: true });
-  writeStore(statusFile(id), { id, removed: now() });
+  for (const f of fs.existsSync(d) ? fs.readdirSync(d) : []) if (!RECORD_LEVEL[f]) fs.rmSync(path.join(d, f), { recursive: true, force: true });
+  const removed = now();
+  writeStore(statusFile(id), { id, removed });
+  if (fs.existsSync(jobFile(id)) || seenLook().map.has(storeName(jobFile(id)))) writeStore(jobFile(id), { id, removed });
 }
+// What a job runs (jobs/<id>/job.json: the task, its engine and arguments, a check's command, a git job's operation):
+// the hub's to write, signed like the job's state (2B-1b7). The worker's own process and every command read it checked.
+const jobFile = (id) => path.join(jobDir(id), 'job.json');
+const jobSpec = (id) => {
+  const j = readStore(jobFile(id));
+  return j && typeof j === 'object' && !Array.isArray(j) && !j.removed ? j : null;
+};
+const writeJob = (id, job) => writeStore(jobFile(id), job);
 function setStatus(id, patch) {
   const s = { ...(jobStatus(id) || { id }), ...patch, updatedAt: now() };
   writeStore(statusFile(id), s);
@@ -480,8 +490,10 @@ function setStatus(id, patch) {
 }
 function allJobs() {
   if (!fs.existsSync(JOBS)) return [];
-  return fs
-    .readdirSync(JOBS)
+  // (and the jobs the hub's memory has a record for: a job's folder deleted whole is read, set aside as gone and put
+  // back from the hub's copy, like its record alone)
+  const known = [...seenLook().map.keys()].map((n) => /^state:jobs\/([^/]+)\/status\.json$/.exec(n)?.[1]).filter(Boolean);
+  return [...new Set([...fs.readdirSync(JOBS), ...known])]
     .map((id) => jobStatus(id))
     .filter(Boolean)
     .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
@@ -671,7 +683,7 @@ function cmdDispatch(argv, { retry = false } = {}) {
   }
   const resultProblem = resultFile && resultFileProblem(resultFile, protectedEntries());
   if (resultProblem) throw new Error(`${slash(rel(spec))}: its result file ${resultFile} ${resultProblem}, so nothing was dispatched. Name a file under docs/ that isn't protected, such as docs/design/${id}.md.`);
-  const profile = taskProfile(a, specText, retry && readJson(path.join(jobDir(id), 'job.json')), { retry });
+  const profile = taskProfile(a, specText, retry && jobSpec(id), { retry });
   const problem = accountProblem(profile);
   if (problem) throw new Error(`${problem}. Dispatch it on another profile (--profile), or take "account" out of that profile in nextlevel.json.`);
   // What the task needs from its engine (its "Needs:" line): a worker that can't give it is refused here, saying who can
@@ -689,7 +701,7 @@ function cmdDispatch(argv, { retry = false } = {}) {
   const verify = a.verify?.length ? a.verify : verifyFromSpec(specText);
   const attempt = retry ? (prev.attempt || 1) + (again ? 0 : 1) : 1;
   const given = typeof a.feedback === 'string' && a.feedback.trim() ? [a.feedback] : [];
-  const feedback = queued ? [...(queued.feedback || []), ...given] : retry ? [...(readJson(path.join(jobDir(id), 'job.json'))?.feedback || []), ...given] : [];
+  const feedback = queued ? [...(queued.feedback || []), ...given] : retry ? [...(jobSpec(id)?.feedback || []), ...given] : [];
   // A fallback of its own ({ engine, model, effort }) has no name to look it up by when it runs: its model
   // and effort go with the task
   const inline = a.fallback && !profile.name;
@@ -1025,7 +1037,7 @@ function cmdResult(argv) {
     const tally = attemptTally(s).text;
     if (tally) top.push(`attempts so far: ${tally}`);
   }
-  const resultFile = s.resultFile || readJson(path.join(d, 'job.json'))?.resultFile || '';
+  const resultFile = s.resultFile || jobSpec(id)?.resultFile || '';
   if (resultFile) {
     const found = resultFileText(id, resultFile);
     top.push(
@@ -1162,7 +1174,7 @@ function resultPart(id, s, a) {
   let what;
   let whole;
   if (a.file) {
-    const file = s.resultFile || readJson(path.join(d, 'job.json'))?.resultFile || '';
+    const file = s.resultFile || jobSpec(id)?.resultFile || '';
     if (!file) throw new Error(`${id} has no result file: only a spec that names one ("Result file: docs/..."; design, research and map tasks) has one`);
     const found = resultFileText(id, file);
     if (!found) {
@@ -1320,7 +1332,7 @@ function changeClosures(fn) {
 }
 // The tasks the hub merged: the merge log, and its finished merge jobs (lib/roadmap.mjs mergedTasks)
 function mergeJobRecords(jobs = allJobs()) {
-  return mergeJobsDone(jobs.filter((j) => j.type === 'git' && j.state === 'done' && j.id.startsWith('merge-')).map((status) => ({ status, job: readJson(path.join(jobDir(status.id), 'job.json')) })));
+  return mergeJobsDone(jobs.filter((j) => j.type === 'git' && j.state === 'done' && j.id.startsWith('merge-')).map((status) => ({ status, job: jobSpec(status.id) })));
 }
 const mergedNow = (jobs) => mergedTasks(git(MERGES_LOG, { allowFail: true }).out, mergeJobRecords(jobs));
 // Whether task/<id>'s work is in the base branch: an ancestor of it that isn't on its own line of commits (a task
@@ -1840,7 +1852,7 @@ async function startTask(queuedJob) {
   // orchestrator may have just changed (the guard sets such a change back at its next tick)
   const { name: pName = '', engine: pEngine, account: pAccount = '', model: pModel = '', effort: pEffort = '' } = profile;
   // (with the owner's own add-ons it may keep, workers.addons, FR-013)
-  writeJson(path.join(d, 'job.json'), { ...job, gitByHub: byHub, resolved: { profile: { name: pName, engine: pEngine, account: pAccount, model: pModel, effort: pEffort }, args: CFG.workerArgs(profile.engine), addons: CFG.config.workers.addons, ...(profile.engine === 'agy' ? { version: agyVersionNow() } : {}) } });
+  writeJob(job.id, { ...job, gitByHub: byHub, resolved: { profile: { name: pName, engine: pEngine, account: pAccount, model: pModel, effort: pEffort }, args: CFG.workerArgs(profile.engine), addons: CFG.config.workers.addons, ...(profile.engine === 'agy' ? { version: agyVersionNow() } : {}) } });
   // The report is this attempt's or none: the one before goes aside (RESULT.attempt-<n>.md), else a new attempt
   // that wrote none showed it as its own, status line and all (FR-010: attempt 2's report for a failed attempt 3)
   archiveReport(d, jobStatus(job.id)?.logAttempt || job.attempt - 1);
@@ -2301,7 +2313,7 @@ async function finishTask(id, reason = '', extra = {}) {
   guardClose(`worker:${id}`); // (its worker ended: the guard's watch for it ends before its work is checked)
   const s = jobStatus(id);
   const d = jobDir(id);
-  const job = readJson(path.join(d, 'job.json')) || {};
+  const job = jobSpec(id) || {};
   const run = readJson(path.join(d, 'run.json')) || {};
   const wt = slotPath(s.slot);
   setStatus(id, { state: 'verifying' });
@@ -2533,12 +2545,19 @@ const storeWords = (file) =>
           : file === SETTINGS
             ? "the hub's switches and holds (settings.json: autopilot's switch among them)"
             : isJobRecord(file)
-              ? `the record of job ${path.basename(path.dirname(file))} (${path.basename(file)}: its state, as the hub verified it)`
+              ? path.basename(file) === 'job.json'
+                ? `what job ${path.basename(path.dirname(file))} runs (job.json: its task, engine, arguments or command, as the hub wrote them)`
+                : `the record of job ${path.basename(path.dirname(file))} (${path.basename(file)}: its state, as the hub verified it)`
               : `the hub's ${path.basename(file)}`;
 // A job's record (jobs/<id>/status.json). New ones appear for ever, so "never seen" can't mean "taken as it is" as it
 // does for a store with one name: once the hub has taken the jobs that were there (seenJobs, kept in seen.json), a
 // record it has no number for counts only when it is signed.
-const isJobRecord = (file) => path.dirname(path.dirname(file)) === JOBS;
+// (seen.json's `jobs` says how far that went: true, status.json (2B-1b6); 2, job.json too (2B-1b7))
+const RECORD_LEVEL = { 'status.json': 1, 'job.json': 2 };
+const JOBS_LEVEL = 2;
+const recordLevel = (file) => RECORD_LEVEL[path.basename(file)] || 0;
+const jobsLevel = (v) => (v === true ? 1 : v === 2 ? 2 : 0);
+const isJobRecord = (file) => path.dirname(path.dirname(file)) === JOBS && recordLevel(file) > 0;
 const bodyOf = (obj) => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
   const { sig, ...rest } = obj;
@@ -2548,7 +2567,7 @@ let seenMem = null; // Map store name -> the highest seq the hub took
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
 let seenAway = 0; // how many of the owner's notes "an older version ran here" the hub has taken (stores-away.json)
-let seenJobs = false; // the jobs that were there when the hub first signed job records are taken: a new one must be signed
+let seenJobs = 0; // the jobs that were there when the hub first signed job records are taken: a new one must be signed
 let jobsAdopted = 0;
 let seenBatch = false;
 const asideNow = new Set(); // stores being set aside right now (readStore) // several takes in a row (the first look at every job): seen.json is written once, after them
@@ -2560,7 +2579,7 @@ function seenSeqs() {
   seenMem = new Map();
   seenStrict = false;
   seenAway = 0;
-  seenJobs = false;
+  seenJobs = 0;
   const k = signingKey();
   const f = seenFile(ROOT, AGENTS_HOME);
   let rec = null;
@@ -2579,7 +2598,7 @@ function seenSeqs() {
   }
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) seenMem.set(name, n);
   if (Number.isSafeInteger(rec.away) && rec.away > 0) seenAway = rec.away;
-  seenJobs = rec.jobs === true;
+  seenJobs = jobsLevel(rec.jobs);
   awayNote();
   return seenMem || seenSeqs(); // (awayNote's look at the key may have dropped the memory: read again)
 }
@@ -2599,9 +2618,9 @@ function seenLook() {
     const st = fs.statSync(f);
     stamp = `${st.mtimeMs}:${st.size}:${st.ino}`;
   } catch (err) {
-    return { map: new Map(), strict: !(err.code === 'ENOENT' && !storesStarted(ROOT, AGENTS_HOME)), jobs: false };
+    return { map: new Map(), strict: !(err.code === 'ENOENT' && !storesStarted(ROOT, AGENTS_HOME)), jobs: 0 };
   }
-  if (!k.key) return { map: new Map(), strict: true, jobs: false };
+  if (!k.key) return { map: new Map(), strict: true, jobs: 0 };
   if (!lookMemo || lookMemo.stamp !== stamp || lookMemo.key !== k.key) {
     let rec = null;
     try {
@@ -2612,19 +2631,19 @@ function seenLook() {
     const ok = !!rec && verify(rec, { key: k.key, purpose: 'guard', name: 'guard:seen.json' }).ok;
     const map = new Map();
     if (ok) for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) map.set(name, n);
-    lookMemo = { stamp, key: k.key, ok, map, away: ok && Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0, jobs: ok && rec.jobs === true };
+    lookMemo = { stamp, key: k.key, ok, map, away: ok && Number.isSafeInteger(rec.away) && rec.away > 0 ? rec.away : 0, jobs: ok ? jobsLevel(rec.jobs) : 0 };
   }
-  if (!lookMemo.ok) return { map: new Map(), strict: true, jobs: false };
+  if (!lookMemo.ok) return { map: new Map(), strict: true, jobs: 0 };
   const note = readJson(awayFile(ROOT, AGENTS_HOME));
   if (note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === lookMemo.away + 1) {
     // (as the hub's awayNote: while an update is still on its way to another version the note waits, and a command keeps
     // to the hub's numbers, or the running hub would set aside what it wrote)
     const hold = updateHoldFor(ROOT);
-    if (!(hold && hold.to !== runningVersion(TOOL_ROOT))) return { map: new Map(), strict: false, jobs: false };
+    if (!(hold && hold.to !== runningVersion(TOOL_ROOT))) return { map: new Map(), strict: false, jobs: 0 };
   }
   return { map: lookMemo.map, strict: false, jobs: lookMemo.jobs };
 }
-const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}), ...(seenJobs ? { jobs: true } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
+const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}), ...(seenJobs ? { jobs: seenJobs === 1 ? true : seenJobs } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
 // The migration (the design's "Going forward again"): before the owner's update or channel change moved this project to
 // a version that doesn't sign the stores, it left a signed note in the guard's folder (markAway in lib/sign.mjs). That
 // version wrote the stores without a good signature, so the hub that finds the note forgets its numbers and takes each
@@ -2648,7 +2667,7 @@ function awayNote() {
     return;
   }
   seenAway = note.n;
-  seenJobs = false; // (the older version wrote job records too: those there now are taken once more, jobsTick)
+  seenJobs = 0; // (the older version wrote job records too: those there now are taken once more, jobsTick)
   seenMem.clear();
   adoptedSaid.clear();
   try {
@@ -2694,16 +2713,19 @@ function takeStore(file, seq, body) {
 function jobsTick() {
   if (SIGNER !== 'hub' || !signingKey().key) return;
   seenSeqs();
-  if (seenJobs || seenStrict) return;
+  if (seenJobs >= JOBS_LEVEL || seenStrict) return;
   seenBatch = true;
   jobsAdopted = 0;
   try {
-    for (const id of fs.existsSync(JOBS) ? fs.readdirSync(JOBS) : []) jobStatus(id);
+    for (const id of fs.existsSync(JOBS) ? fs.readdirSync(JOBS) : []) {
+      jobStatus(id);
+      jobSpec(id);
+    }
   } finally {
     seenBatch = false;
   }
   if (!seenMem) return; // (the key changed under the look: the next one starts again)
-  seenJobs = true;
+  seenJobs = JOBS_LEVEL;
   try {
     writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(signingKey()));
     if (!storesStarted(ROOT, AGENTS_HOME)) markStores(ROOT, AGENTS_HOME);
@@ -2723,12 +2745,12 @@ function writeStore(file, body, { checked = false } = {}) {
   // back with a number below what the hub took, which the hub would set aside)
   const entry = seenLook().map.get(name);
   let last = entry || 0;
-  const now = readJson(file);
-  const v = now ? verify(now, { key: k.key, purpose: 'state', name }) : { ok: false, why: fs.existsSync(file) ? "it isn't JSON" : 'it is gone' };
+  const { raw: now, none } = readNow(file, readJson);
+  const v = now ? verify(now, { key: k.key, purpose: 'state', name }) : { ok: false, why: none ? 'it is gone' : "it isn't JSON" };
   if (v.ok && Number.isSafeInteger(v.seq)) last = Math.max(last, v.seq);
   // (what the hub is about to write over isn't what it took: changed or deleted since it read it. Said like any other,
   // and the hub's own content goes on)
-  if (hub && entry !== undefined && !checked && !asideNow.has(file) && !(v.ok && v.seq >= entry) && !(entry === 0 && now === null && !fs.existsSync(file))) {
+  if (hub && entry !== undefined && !checked && !asideNow.has(file) && !(v.ok && v.seq >= entry) && !(entry === 0 && none)) {
     untraced({ file, kind: 'store', why: v.ok ? `it is an older copy: its number ${v.seq} is below ${entry}, the last the hub took` : v.why, what: `${storeWords(file)}; the hub's own is written over it` });
   }
   const seq = last + 1;
@@ -2742,14 +2764,7 @@ function writeStore(file, body, { checked = false } = {}) {
 // `lock`: the lock the store's writers hold (the cards'); `locked`: the caller holds it. What the hub sets aside, puts
 // back or takes as it is in a store with a lock happens under it, so a command's change in between is never lost.
 function readStore(file, { lock = '', locked = false } = {}) {
-  let raw = readJson(file);
-  // (whether there is one is asked once, with the read: a new job's record written between a read that found none and
-  // a later look at the folder would be set aside as "gone", though it is whole and signed)
-  let none = raw === null && !fs.existsSync(file);
-  if (raw === null && !none) {
-    raw = readJson(file);
-    none = raw === null && !fs.existsSync(file);
-  }
+  const { raw, none } = readNow(file, readJson);
   const k = signingKey();
   if (!k.key) return bodyOf(raw); // (no key: as before stores were signed; Home says the key's problem)
   const name = storeName(file);
@@ -2764,7 +2779,7 @@ function readStore(file, { lock = '', locked = false } = {}) {
   const copy = storeCopy(file, entry !== undefined ? { seq: entry } : {});
   // (not the hub: a store the hub never took is as it is, like the hub will take it; else the hub's copy, or none)
   // (a job's record the hub has no number for, once the hub took the jobs that were there: only a signed one)
-  const fresh = entry === undefined && !look.strict && !(isJobRecord(file) && look.jobs);
+  const fresh = entry === undefined && !look.strict && !(isJobRecord(file) && look.jobs >= recordLevel(file));
   if (!hub) return fresh ? bodyOf(raw) : copy;
   if (none && entry === 0) return null; // (there was none, and there is none)
   if (none && entry === undefined && isJobRecord(file)) return null; // (a job's folder with no record yet: nothing to remember)
@@ -4046,7 +4061,7 @@ function attemptLog(id, s = jobStatus(id), max = 256 * 1024) {
 async function runCheck(job) {
   const d = jobDir(job.id);
   dequeue(job);
-  writeJson(path.join(d, 'job.json'), job);
+  writeJob(job.id, job);
   setStatus(job.id, { state: 'running', startedAt: now(), waiting: null });
   if (job.type === 'push') return runPush(job);
   const logFile = path.join(d, 'check.log');
@@ -5591,7 +5606,7 @@ const GIT_OPS = {
 async function runGitJob(job) {
   const d = jobDir(job.id);
   dequeue(job);
-  writeJson(path.join(d, 'job.json'), job);
+  writeJob(job.id, job);
   setStatus(job.id, { state: 'running', startedAt: now() });
   const logFile = path.join(d, 'git.log');
   // (a hook of the project's runs as the orchestrator's job: nothing it writes is the owner's, lib/guard.mjs)
@@ -5673,7 +5688,7 @@ async function pollJobsNow() {
     if (s.type !== 'task' || s.state !== 'running') continue;
     const d = jobDir(s.id);
     const run = readJson(path.join(d, 'run.json'));
-    const job = readJson(path.join(d, 'job.json')) || {};
+    const job = jobSpec(s.id) || {};
     const elapsedMin = (Date.now() - Date.parse(s.startedAt)) / 60000;
     if (run?.endedAt) {
       if (!stopped()) track(s.id, finishTask(s.id));
@@ -5909,7 +5924,7 @@ function jobTrigger(s, j, now) {
   if (!j || j.acked || !FINAL.has(j.state)) return;
   if (j.type === 'task') {
     if (!isBridgeTask(j.id)) addTrigger(s, { type: 'task', what: jobWhat(j), job: j.id }, now);
-  } else if (j.type === 'check' || j.type === 'push' || (j.type === 'git' && readJson(path.join(jobDir(j.id), 'job.json'))?.op === 'merge')) {
+  } else if (j.type === 'check' || j.type === 'push' || (j.type === 'git' && jobSpec(j.id)?.op === 'merge')) {
     addTrigger(s, { type: 'job', what: jobWhat(j), job: j.id }, now);
   }
 }
@@ -7959,7 +7974,7 @@ async function engineRun(profile, bin, args, { cwd, env, out, limitMin, stdin, o
 // would keep its slot folder busy.
 async function cmdRunTask(id) {
   const d = jobDir(id);
-  const job = readJson(path.join(d, 'job.json'));
+  const job = jobSpec(id);
   if (!job) throw new Error(`no job ${id}`);
   const runPath = path.join(d, 'run.json');
   const startedAt = now();
@@ -8855,7 +8870,7 @@ function dashboardState() {
   const active = jobs.filter((j) => j.state === 'running' || j.state === 'verifying').map((j) => {
     const d = jobDir(j.id);
     const wt = j.type === 'task' && j.slot ? slotPath(j.slot) : null;
-    const job = j.type === 'task' ? readJson(path.join(d, 'job.json')) || {} : {};
+    const job = j.type === 'task' ? jobSpec(j.id) || {} : {};
     // a task's log is this attempt's alone, and says which attempt it is (FR-008)
     const view = j.type === 'task' ? attemptLogView(j, 40) : { name: jobLogName(j), lines: tailLines(path.join(d, jobLogName(j))), inWindow: false };
     return {
