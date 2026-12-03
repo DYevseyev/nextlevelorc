@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { ownerNeeds, taskAlerts } from '../src/lib/overview.mjs';
-import { BIN, consoleWorksHere, fileExists, hubRounds, isAlive, makeProject, processesGone, sleep, waitUntil, withEnv } from './helpers.mjs';
+import { BIN, consoleWorksHere, fileExists, hubRounds, isAlive, makeProject, processesGone, sleep, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 
 test('doctor creates .env and sees the stub tools', () => {
   const p = makeProject();
@@ -709,7 +709,7 @@ test('a slot the hub cannot make sure of stays out of use: asked again when late
     assert.equal(hubLog(p).split('Slot w1 is kept out of use').length - 1, 1, 'said once');
     // The owner's Check again (the dashboard's, as api.checkSlot does it), with a listing that answers
     const settings = readJsonFile(p.state('settings.json'));
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ ...settings, heldSlots: { 1: { ...held, again: new Date().toISOString() } } }));
+    writeSignedStore(p, 'settings.json', { ...settings, heldSlots: { 1: { ...held, again: new Date().toISOString() } } });
     for (let i = 0; i < 3 && heldSlots(p)[1]; i++) p.runUntilIdle();
     assert.deepEqual(heldSlots(p), {}, hubLog(p));
     await waitUntil('the engine to be stopped', () => !isAlive(engine.pid), 5000);

@@ -629,6 +629,16 @@ test("the migration: while an update is on its way to another version (a Go back
     await hubRounds(p, 3);
     assert.ok(fs.existsSync(awayFile(p.repo, home)), 'the note waits');
     assert.doesNotMatch(hubLog(), /this project ran on nextlevel/);
+    // (review of 2B-1b3) a command meanwhile keeps to the hub's numbers, as the hub does: what it writes is taken, not
+    // set aside as a store numbered from 1 again
+    const notes = stateName('notes.json');
+    const seenNotes = () => tryJson(seenFile(p.repo, home))?.seqs?.[notes];
+    await waitUntil('the hub to remember the notes', () => seenNotes() !== undefined);
+    const was = seenNotes();
+    assert.equal(p.hub(['note', 'add', 'while the note waits']).code, 0);
+    assert.equal(readJsonFile(p.state('notes.json')).sig.seq, was + 1, "one above the hub's number");
+    await waitUntil('the hub to take the note', () => seenNotes() === was + 1);
+    assert.ok(!fs.existsSync(p.state('untraced')), 'nothing was set aside');
     // the update ended (the owner stopped waiting): the note is taken by the hub that runs
     fs.writeFileSync(path.join(nl, 'update', id, 'status.json'), JSON.stringify({ protocol: 1, id, phase: 'cancelled', steps: {}, at: new Date().toISOString() }));
     await waitUntil('the note to be taken', () => !fs.existsSync(awayFile(p.repo, home)) && /this project ran on nextlevel v0\.2\.0/.test(hubLog()));
@@ -708,6 +718,59 @@ test("the cards' stores (notes.json): a command signs what it writes and the hub
     await waitUntil('the hub to take that too', () => tryJson(seenFile(p.repo, home))?.seqs?.[name] === readJsonFile(file).sig.seq);
     assert.equal(bg.exitCode, null, 'the hub runs');
   } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("settings.json: the dashboard signs what it writes and the hub takes it; autopilot turned on by hand while the hub runs is set aside, no round starts and the hub's last one is put back; with the hub stopped the dashboard reads the hub's last good copy and builds on it", async () => {
+  const p = makeProject();
+  let bg;
+  let ui;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const file = p.state('settings.json');
+    const name = stateName('settings.json');
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const seen = () => tryJson(seenFile(p.repo, home))?.seqs?.[name];
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the hub to remember its settings', () => seen() !== undefined);
+    const key = projectSigningKey(p.repo, { home }).key;
+    ui = await startUi(p);
+    const api = client(ui);
+    assert.equal((await api.post('/api/autopilot', { on: false })).status, 200);
+    const first = readJsonFile(file);
+    assert.ok(verify(first, { key, purpose: 'state', name }).ok, 'signed for the state');
+    assert.equal(first.autopilot, false);
+    await waitUntil('the hub to take it', () => seen() >= first.sig.seq && verify(tryJson(storeCopyFile(p.repo, home, file)), { key, purpose: 'guard', name: 'guard:stores/settings.json' }).ok);
+    // written by hand: autopilot on
+    const plant = () => {
+      const { sig, ...body } = readJsonFile(file);
+      fs.writeFileSync(file, JSON.stringify({ ...body, autopilot: true, onAt: new Date().toISOString(), planted: 1 }));
+    };
+    plant();
+    await waitUntil('the hand-written one to be set aside', () => /settings\.json: not acted on, nextlevel can't trace it \(it has no signature\): the hub's switches and holds \(settings\.json: autopilot's switch among them\); the last one the hub took is put back/.test(hubLog()));
+    await waitUntil('the last good one back', () => verify(tryJson(file), { key, purpose: 'state', name }).ok);
+    assert.equal(readJsonFile(file).autopilot, false, 'autopilot is off, as the owner left it');
+    assert.equal(readJsonFile(file).planted, undefined);
+    assert.ok(fs.readdirSync(p.state('untraced')).some((f) => f.endsWith('-settings.json')));
+    await hubRounds(p, 3);
+    assert.doesNotMatch(hubLog(), /a round starts/);
+    assert.equal(bg.exitCode, null, 'the hub runs');
+    // the hub stopped: the dashboard alone never reads, or builds on, one written by hand
+    await stopBg(p, bg);
+    bg = null;
+    const top = Math.max(seen(), readJsonFile(file).sig.seq);
+    plant();
+    assert.equal((await api.get('/api/state')).json.autopilot.on, false, "the hub's last good copy");
+    assert.equal((await api.post('/api/autopilot', { on: false })).status, 200);
+    const now = readJsonFile(file);
+    assert.ok(verify(now, { key, purpose: 'state', name }).ok);
+    assert.equal(now.planted, undefined, 'what was written by hand was never signed');
+    assert.ok(now.sig.seq > top - 1, "it counts on from the hub's number");
+  } finally {
+    await stopUi(ui);
     await stopBg(p, bg);
     p.cleanup();
   }

@@ -34,7 +34,7 @@ function project({ card = true } = {}) {
     assert.match(r.out, /Added H1/, r.out);
   }
   fs.mkdirSync(p.state(), { recursive: true });
-  fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+  writeSignedStore(p, 'settings.json', { autopilot: true });
   return p;
 }
 function startHub(p, clock, env = {}) {

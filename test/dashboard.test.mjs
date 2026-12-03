@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { mergePath } from '../src/lib/proc.mjs';
-import { BIN, REPO, fileExists, installedTool, isAlive, makeProject, processesGone, sleep, testClock, waitUntil, withEnv } from './helpers.mjs';
+import { BIN, REPO, fileExists, installedTool, isAlive, makeProject, processesGone, sleep, testClock, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 import { client, launchUi, linksIn, request, startUi, stopUi, trade } from './ui-helpers.mjs';
 
 const IS_WIN = process.platform === 'win32';
@@ -750,7 +750,7 @@ test("a slot held for a stopped worker's processes is a card on Home, and Check 
     const held = { id: 'M1-11-ok', attempt: 1, since: new Date().toISOString(), roots: [], group: 0, state: 'failed', tries: 3, why: "Windows (PowerShell) didn't list the processes within 20 s", left: [] };
     const settings = fs.existsSync(p.state('settings.json')) ? JSON.parse(fs.readFileSync(p.state('settings.json'), 'utf8')) : {};
     fs.mkdirSync(p.state(), { recursive: true });
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ ...settings, heldSlots: { 1: held } }));
+    writeSignedStore(p, 'settings.json', { ...settings, heldSlots: { 1: held } });
     ui = await startUi(p);
     const api = client(ui);
     const card = (await api.get('/api/state')).json.needs.find((n) => n.kind === 'slot');
@@ -801,7 +801,7 @@ test('Home and Team (M9): what needs the owner with the next action, autopilot w
     assert.ok(checked.needs[0].action.fix || checked.needs[0].action.page === 'setup');
 
     // Autopilot on, the hub running, and the orchestrator open in its window: autopilot says it waits for it
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+    writeSignedStore(p, 'settings.json', { autopilot: true });
     fs.writeFileSync(p.state('hub.json'), JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString(), heartbeatAt: new Date().toISOString() }));
     fs.writeFileSync(p.state('orchestrator.json'), JSON.stringify({ mode: 'interactive', pid: process.pid, startedAt: new Date().toISOString(), engine: 'codex', model: 'gpt-6', effort: 'high' }));
     const waiting = await live.until('build', (b) => b.autopilot.state === 'interactive');

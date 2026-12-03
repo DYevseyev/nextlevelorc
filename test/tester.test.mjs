@@ -27,7 +27,7 @@ import { startProxy } from '../src/lib/testerproxy.mjs';
 import { DPAPI_OPEN, DPAPI_SEAL, forgetCache, listPersonas, readPersona, redactionValues, setPersona, systemPowerShellPath, vaultFile } from '../src/lib/vault.mjs';
 import { parseYamlSubset } from '../src/lib/yamlsub.mjs';
 import { notify } from '../src/notify.mjs';
-import { makeProject, waitUntil } from './helpers.mjs';
+import { makeProject, waitUntil, writeSignedStore } from './helpers.mjs';
 import { client, request as uiRequest, startUi, stopUi } from './ui-helpers.mjs';
 import { SPA_TOKEN, startWebApp, USERS } from './stubs/webapp.mjs';
 
@@ -1293,9 +1293,10 @@ test("the dashboard's tester: the committed plans, a run's table and its evidenc
     const fixNeed = async () => (await c.get('/api/state')).json.needs.find((n) => n.kind === 'accept' && n.id === fixing.id);
     await waitUntil('the fixing card under What needs you, autopilot off', async () => !!(await fixNeed()));
     assert.match((await fixNeed()).text, /a fix draft waits for the orchestrator, and autopilot is off/);
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+    // (settings.json is a signed store since FR-017 part 2B, 2B-1b4: one written by hand would be set aside)
+    writeSignedStore(p, 'settings.json', { autopilot: true });
     await waitUntil('the fixing card off What needs you, autopilot on', async () => !(await fixNeed()));
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: false }));
+    writeSignedStore(p, 'settings.json', { autopilot: false });
     // Run acceptance: a committed plan on a named environment, the owner's run; anything else refused
     assert.equal((await c.post('/api/tester', { action: 'run', plan: 'docs/acceptance/none.yaml', env: 'staging' })).status, 409);
     assert.equal((await c.post('/api/tester', { action: 'run', plan: 'docs/acceptance/who-reads.yaml', env: 'prod' })).status, 409);

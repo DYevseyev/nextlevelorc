@@ -453,7 +453,7 @@ export function writeSignedRequest(p, rel, obj, { by = 'owner', at = new Date().
 
 // A store written as the hub itself would write it (FR-017 part 2B, 2B-1b2): signed with the project's key, its number
 // one above the file's own. For tests that plant what "the last hub left"; one written without this isn't the hub's, and
-// a running hub sets it aside and puts its last good one back. `rel`: rounds.json, closed.json.
+// a running hub sets it aside and puts its last good one back. `rel`: rounds.json, closed.json, settings.json.
 export function writeSignedStore(p, rel, obj) {
   const { key, problem } = projectSigningKey(p.repo, { home: p.env.HOME, create: true });
   if (!key) throw new Error(problem || 'no signing key');

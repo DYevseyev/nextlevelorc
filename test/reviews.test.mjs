@@ -11,7 +11,7 @@ import { defaults, loadConfig } from '../src/lib/config.mjs';
 import { chatStore } from '../src/lib/chats.mjs';
 import { readLedger } from '../src/lib/usage.mjs';
 import { guardStore } from '../src/lib/guard.mjs';
-import { makeProject, testClock, REPO } from './helpers.mjs';
+import { REPO, makeProject, testClock, writeSignedStore } from './helpers.mjs';
 import { startUi, stopUi, client, request } from './ui-helpers.mjs';
 
 const NOW = Date.parse('2026-10-31T12:00:00Z');
@@ -254,7 +254,7 @@ test('a corrupt review state never stops an autopilot round; Home says the probl
   try {
     p.setConfig(c => ({ ...c, advisor: { reviews: { enabled: true, perDay: 2 } } }));
     fs.mkdirSync(p.state(), { recursive: true });
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+    writeSignedStore(p, 'settings.json', { autopilot: true });
     const store = reviewStore(p.repo, p.env.HOME);
     fs.mkdirSync(path.dirname(store.file), { recursive: true });
     fs.writeFileSync(store.file, '{broken');

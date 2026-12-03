@@ -429,7 +429,13 @@ function openWindow(title, file, args, { cwd = ROOT, ...opts } = {}) {
 }
 
 // ---------- settings, jobs, hub liveness ----------
-const getSettings = () => readJson(SETTINGS, { autopilot: CFG.config.hub.autopilot });
+// settings.json is a signed store (FR-017 part 2B, 2B-1b4: "signed stores", below): every writer signs it, and one
+// written by hand (autopilot turned on, a card marked seen, a hold lifted) is set aside for the hub's last good copy.
+const settingsRead = (locked) => {
+  const s = readStore(SETTINGS, { lock: SETTINGS, locked });
+  return s && typeof s === 'object' && !Array.isArray(s) ? s : null;
+};
+const getSettings = () => settingsRead(false) ?? { autopilot: CFG.config.hub.autopilot };
 // Several processes write settings.json (the hub, the dashboard, the menu, the orchestrator's window): each change is read,
 // made and written under the file's lock (lib/filelock.mjs), so none is lost to another made at the same moment (FR-019:
 // the owner turning autopilot on, which releases the brake and the fuse, must never be undone by a write of the hub's)
@@ -439,7 +445,12 @@ const lockLog = (file, events = []) => (e) => {
   events.push(e);
   log(`${path.basename(file)}: ${e.took ? `took its lock over: ${e.why}` : e.why}`);
 };
-const updateSettings = (fn, events) => updateJsonFile(SETTINGS, fn, { autopilot: CFG.config.hub.autopilot }, { onLock: lockLog(SETTINGS, events) });
+const settingsWrite = (file, value, { onlyIf = null } = {}) => {
+  if (onlyIf && !onlyIf()) return false;
+  writeStore(file, value, { checked: true });
+  return true;
+};
+const updateSettings = (fn, events) => updateJsonFile(SETTINGS, fn, { autopilot: CFG.config.hub.autopilot }, { onLock: lockLog(SETTINGS, events), read: () => settingsRead(true), write: settingsWrite });
 const setSetting = (k, v) => updateSettings((s) => ({ ...s, [k]: v }));
 // Run a round now's count (round-now.json: the dashboard raises it; an agent can write it too): a whole number, else 0
 const pressCount = (r) => (Number.isSafeInteger(r?.n) && r.n >= 0 ? r.n : 0);
@@ -2502,7 +2513,9 @@ const storeWords = (file) =>
         ? "the owner's notes (notes.json)"
         : file === path.join(DIR, 'handoff.json')
           ? 'the handoff cards (handoff.json)'
-          : `the hub's ${path.basename(file)}`;
+          : file === SETTINGS
+            ? "the hub's switches and holds (settings.json: autopilot's switch among them)"
+            : `the hub's ${path.basename(file)}`;
 const bodyOf = (obj) => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;
   const { sig, ...rest } = obj;
