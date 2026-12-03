@@ -201,15 +201,17 @@ export function writeJsonFile(file, value, { onlyIf = null } = {}) {
 // Read, change and write the file under its lock. `fn(current)` returns the new value (current: `fallback` when the file
 // is missing or not JSON); it runs again on the file as it is then when the lock was taken over before the write.
 // onLock({ took, why, holder } | { lost, forced, why } | { forced, why }): what the caller logs. -> the new value
-export function updateJsonFile(file, fn, fallback = {}, { onLock } = {}) {
+// `read(file)` and `write(file, value, { onlyIf })`: another way to read and write it (a signed store's: the hub's
+// check and its signature), under the same lock; read gives null for none.
+export function updateJsonFile(file, fn, fallback = {}, { onLock, read = null, write = null } = {}) {
   for (let attempt = 1; ; attempt++) {
     const last = attempt >= TRIES;
     let wrote = false;
     const next = withFileLock(
       file,
       (stillMine) => {
-        const value = fn(readJsonFile(file, fallback) ?? fallback);
-        wrote = writeJsonFile(file, value, { onlyIf: last ? null : stillMine });
+        const value = fn((read ? read(file) : readJsonFile(file, fallback)) ?? fallback);
+        wrote = (write || writeJsonFile)(file, value, { onlyIf: last ? null : stillMine });
         return value;
       },
       { onLock },

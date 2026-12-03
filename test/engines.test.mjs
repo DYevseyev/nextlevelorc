@@ -14,7 +14,7 @@ import { isTestCommand, testSummary } from '../src/engines/util.mjs';
 import { asksToMerge, hasConflictMarkers, mergeText } from '../src/lib/slotgit.mjs';
 import { ORCHESTRATOR_DENY, WORKER_DENY } from '../src/engines/rules.mjs';
 import { defaults, describeProfile, engineUse, findProfile, loadConfig, modelFor, profilesInUse, roleProfile } from '../src/lib/config.mjs';
-import { REPO, consoleWorksHere, fileExists, isAlive, makeProject, processesGone, sleep } from './helpers.mjs';
+import { REPO, consoleWorksHere, fileExists, isAlive, makeProject, processesGone, sleep, writeSignedStore } from './helpers.mjs';
 
 // ---------- the technical feed (the dashboard's "Show activity") ----------
 test("the technical feed: Claude Code's stream-json and codex exec --json, as commands, edits and test results; none from Antigravity", () => {
@@ -698,7 +698,7 @@ test("fallbacks: a worker's task on the role's fallback, and the orchestrator on
     assert.match(p.git('log', '-1', '--format=%s'), /orchestrator cycle \(claude\)/);
     // Without a fallback it pauses, as before M6
     p.setConfig((c) => ({ ...c, roles: { ...c.roles, orchestrator: { engine: 'codex', model: 'gpt-6-sol', fallback: '' } } }));
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ ...p.settings(), lastCycleEnd: 0, onFallback: null }));
+    writeSignedStore(p, 'settings.json', { ...p.settings(), lastCycleEnd: 0, onFallback: null });
     p.spec('M6-08-ok', fileExists('ok.mjs'));
     p.hub(['dispatch', 'M6-08-ok']);
     p.runUntilIdle();

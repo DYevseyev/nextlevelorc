@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import { cardStore, handoffMarkdown, noteGroups, notesMarkdown } from '../src/lib/cards.mjs';
 import { getState } from '../src/lib/state.mjs';
-import { REPO, hubRounds, makeProject, processesGone, sleep } from './helpers.mjs';
+import { REPO, hubRounds, makeProject, processesGone, sleep, writeSignedStore } from './helpers.mjs';
 
 const FILES = { notes: 'docs/OWNER_NOTES.md', handoff: 'docs/HANDOFF.md' };
 function tempProject(files = {}) {
@@ -307,7 +307,7 @@ test('autopilot wakes the orchestrator for a new note even while the workers are
     fs.writeFileSync(p.jobFile('M10-02-busy', 'job.json'), JSON.stringify({ id: 'M10-02-busy', type: 'task', kind: 'code', engine: 'agy', attempt: 1, timeoutMin: 60 }));
     fs.writeFileSync(p.jobFile('M10-02-busy', 'status.json'), JSON.stringify({ id: 'M10-02-busy', type: 'task', kind: 'code', engine: 'agy', state: 'running', slot: 1, attempt: 1, startedAt: at, acked: false }));
     fs.writeFileSync(p.jobFile('M10-02-busy', 'run.json'), JSON.stringify({ pid: busy.pid, startedAt: at }));
-    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+    writeSignedStore(p, 'settings.json', { autopilot: true });
     const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
     const until = async (test, what, ms = 60_000) => {
       for (const end = Date.now() + ms; Date.now() < end; await sleep(200)) if (test()) return;

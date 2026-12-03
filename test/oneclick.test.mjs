@@ -8,7 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { installedTool, isAlive, processesGone, waitUntil, withEnv } from './helpers.mjs';
+import { installedTool, isAlive, processesGone, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
 import { client, linksIn, request, trade } from './ui-helpers.mjs';
 
 const FIXTURE = (name) => fs.readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
@@ -426,7 +426,7 @@ test("the update's hold: from the click no task or round starts, while a check a
     fs.chmodSync(refuse, 0o755);
     // autopilot on, as the owner turned it on
     fs.mkdirSync(t.p.state(), { recursive: true });
-    fs.writeFileSync(t.p.state('settings.json'), JSON.stringify({ autopilot: true, onAt: new Date().toISOString() }));
+    writeSignedStore(t.p, 'settings.json', { autopilot: true, onAt: new Date().toISOString() });
     t.background(['run', '--tick-ms', '200']);
     await waitUntil('the hub starts', () => t.hub(), 60_000);
     const first = t.hub().pid;
@@ -488,7 +488,7 @@ test("the update's hold: from the click no task or round starts, while a check a
     // Stop waiting: nothing changed, the hold goes, and what waited goes on (autopilot off first: the round that is due
     // would start now, which FR-019's tests cover)
     const s = JSON.parse(read(t.p.state('settings.json')));
-    fs.writeFileSync(t.p.state('settings.json'), JSON.stringify({ ...s, autopilot: false }));
+    writeSignedStore(t.p, 'settings.json', { ...s, autopilot: false });
     const lib = new URL('../src/updater.mjs', import.meta.url).href;
     const stop = spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(lib)}).then((u) => console.log(JSON.stringify(u.stopWaiting(${JSON.stringify(id)}))))`], { env: t.p.env, encoding: 'utf8' });
     assert.match(stop.stdout, /"ok":true/, stop.stderr);

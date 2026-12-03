@@ -9,7 +9,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { guardDir } from '../src/lib/guard.mjs';
-import { hubRounds, makeProject, processesGone, waitUntil } from './helpers.mjs';
+import { hubRounds, makeProject, processesGone, waitUntil, writeSignedStore } from './helpers.mjs';
 import { client, startUi, stopUi } from './ui-helpers.mjs';
 
 const AGY = { STUB_AGY_VERSION: '1.4.0' };
@@ -183,7 +183,7 @@ test('autopilot with the orchestrator on Argon: no round starts before the lock 
   const versionFile = path.join(p.tmp, 'agy-version.txt');
   fs.writeFileSync(versionFile, '1.4.0');
   fs.mkdirSync(p.state(), { recursive: true });
-  fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+  writeSignedStore(p, 'settings.json', { autopilot: true });
   const env = { ...clock.env, STUB_ORCH_PLAY: 'status', STUB_AGY_VERSION_FILE: versionFile };
   let bg;
   try {
@@ -217,7 +217,7 @@ test('a lock test that fails holds every round: a Home card with Check again, on
   p.git('commit', '-qam', 'a fallback, and the phone');
   const clock = testClock(p, '2026-10-17T09:00:00Z');
   fs.mkdirSync(p.state(), { recursive: true });
-  fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+  writeSignedStore(p, 'settings.json', { autopilot: true });
   const env = { ...clock.env, ...AGY, STUB_ORCH_PLAY: 'status', STUB_AGY_LOCK_CLEAR: 'push-own-url', NTFY_TOPIC: 'a-long-random-topic-for-tests-5678' };
   let bg;
   try {
@@ -253,7 +253,7 @@ test('a lock test that fails holds every round: a Home card with Check again, on
 // second card.
 async function ownCommit(p, decide) {
   fs.mkdirSync(p.state(), { recursive: true });
-  fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true }));
+  writeSignedStore(p, 'settings.json', { autopilot: true });
   const env = { ...AGY, STUB_ORCH_PLAY: 'commit-agents' };
   const agents = fs.readFileSync(path.join(p.repo, 'AGENTS.md'));
   let bg;

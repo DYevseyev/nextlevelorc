@@ -2238,6 +2238,14 @@ One entry each: date, decision, why, alternatives.
   Readers outside the hub check no number: they change nothing, and giving them the memory would mean a second writer
   for it. Alternative: keep the number inside the guard's folder only and leave the files unsigned with a hash (a
   command's write, coming in 2B-1b3, could then never be told from a worker's).
+- 2026-12-03 — **`settings.json` is one signed store, the hub's own notes included** (FR-017 part 2B, 2B-1b4). The file
+  mixes the owner's switches (autopilot, what was marked seen) with what the hub notes for itself (held slots, the
+  holds, the day's report). Signing it whole, through the same check as the cards and under the lock it already had,
+  changes two functions; splitting the owner's part from the hub's would change the file protocol that running hubs
+  and the dashboard share, and need a migration of its own. The cost: a hand-written file set aside takes the hub's
+  newest notes back to its last good copy, which the hub writes at every change. Alternative: sign only the owner's
+  keys inside the file: a second format for one store, and the hub's holds (which gate dispatch) would stay writable
+  by hand.
 - 2026-12-02 — **A command reads the hub's memory before it builds on the cards** (FR-017 part 2B, 2B-1b3). With several
   writers a signature alone would launder: a worker writes `notes.json` by hand, the owner's next `nextlevel note add`
   reads it, adds a line and signs the lot. So every writer goes through the same check as the hub, with the hub's

@@ -288,8 +288,16 @@ dashboard, the owner's and the orchestrator's commands). `STORES_SIGNED` is 2.
   is happens under the cards' lock, so a command's change in between is never lost.
 - A store the hub never took is as it is for a command too, as it will be for the hub (and while the owner's note that
   an older version ran here waits).
-- Not yet: `settings.json`, job records, process records, the guard's records.
-Next (2B-1b4 on): `settings.json` and the job records (each raises `STORES_SIGNED`), the PC's files and the launcher's
+- Not yet (then): `settings.json`, job records, process records, the guard's records.
+As built (2B-1b4, the settings): `settings.json`, which the hub, the dashboard, the menu and the orchestrator's window
+write. `STORES_SIGNED` is 3.
+- `getSettings` reads it through the stores' check and `updateSettings` reads, changes and signs it under the file's own
+  lock (`read` and `write` in `updateJsonFile`, `src/lib/filelock.mjs`), exactly as the cards: the hub checks it against
+  its memory and puts its last good copy back, another process never reads or builds on one it can't check.
+- So autopilot turned on by hand, a card marked seen by hand or a hold taken out by hand is set aside, said on Home's
+  card, and the hub's last one comes back. The first hub of this step takes the file as the last version left it, once.
+- Not yet: job records, process records, the guard's records.
+Next (2B-1b5 on): the job records (raising `STORES_SIGNED`), the PC's files and the launcher's
 check, the other requests (`ui-open.json`, the stop requests, scan and tester requests).
 
 ### 3.3 The owner's own commands and the orchestrator's

@@ -1151,8 +1151,8 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   that looks for it can sign. The agents' own Windows account (layer 2) closes that. Until then the signature stops a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
-- **Only requests and four stores are signed.** `rounds.json`, `closed.json` (2B-1b2) and the cards, `notes.json` and
-  `handoff.json` (2B-1b3), are (below); settings, job records and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
+- **Only requests and five stores are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
+  `handoff.json` (2B-1b3), and `settings.json` (2B-1b4) are (below); job records and the other stores the hub reads aren't yet, nor `channels.json` and `versions.json` (the launcher), nor
   `ui-open.json`, the stop requests and scan and tester requests.
 - **Requests from before the update** are unsigned, so they are set aside on the card: ask again for what you want.
 - **A lost key stops requests.** If `~/.nextlevel/keys/<project>.key` goes, or is changed, the hub acts on no request
@@ -1160,9 +1160,9 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   aside what was waiting.
 - **An older version** ignores the signature: going back to one acts on unsigned requests again.
 
-## Signed stores (FR-017 part 2B, 2B-1b2 and 2B-1b3)
+## Signed stores (FR-017 part 2B, 2B-1b2 to 2B-1b4)
 `.nextlevel/rounds.json` and `.nextlevel/closed.json` are signed by the hub, and the cards (`.nextlevel/notes.json`,
-`.nextlevel/handoff.json`) by whoever writes them (the hub, the dashboard, a command), with a number that rises; the hub remembers
+`.nextlevel/handoff.json`) and `.nextlevel/settings.json` by whoever writes them (the hub, the dashboard, a command), with a number that rises; the hub remembers
 the highest it took and keeps the last good content in the guard's folder. One written another way, an older copy put
 back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card, and the last good one written back.
 - **A worker running as you can read the key**, as for requests: it can sign a store with a higher number. Layer 2
@@ -1172,6 +1172,10 @@ back or a deleted one is set aside (`.nextlevel/untraced/`), said on Home's card
   an earlier time, with the stores of that time, isn't told apart (layer 2 keeps agents out of that folder). The same
   for the hub's memory copied together with a waiting note that an older version ran here: put back later, both, they
   make the hub take hand-written stores as they are, with a line in hub.log and no card.
+- **`settings.json` set aside takes the hub's own notes with it.** The file holds autopilot's switch and also what the
+  hub notes for itself (a held slot, a hold on Antigravity tasks, the day the report went out). When one written by
+  hand is set aside, all of it goes back to the hub's last good copy, a moment older at most. The doctor's
+  `install.channel` reads the file as it is (it only words a warning with it).
 - **After a Go back and forward again** the hub takes these stores as the older version left them, once: the update (or
   `nextlevel channel`) left the owner's signed note that a version which doesn't sign them would run. What isn't
   covered: a project moved to this version by an older version's own `nextlevel channel` after it had already run a
