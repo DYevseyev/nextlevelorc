@@ -829,11 +829,28 @@ test("what a job runs (job.json): the ones there at the first look are taken onc
     assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it is gone\): the record of job SG-21-fail/);
     assert.equal(p.status('SG-21-fail').state, 'done');
     assert.ok(listed().includes('SG-21-fail:done'));
+    // the jobs folder itself deleted: the same
+    fs.rmSync(p.state('jobs'), { recursive: true, force: true });
+    assert.ok(listed().includes('SG-21-fail:done'), listed().join(' '));
+    p.runUntilIdle();
+    assert.equal(p.status('SG-21-fail').state, 'done');
     // planted under a new job's name: nobody's
     fs.mkdirSync(p.state('jobs', 'GHOST-2'), { recursive: true });
     fs.writeFileSync(p.jobFile('GHOST-2', 'job.json'), JSON.stringify({ id: 'GHOST-2', type: 'task', kind: 'code', engine: 'agy', attempt: 1 }));
     assert.notEqual(p.hub(['retry', 'GHOST-2']).code, 0);
     assert.ok(!listed().some((j) => j.startsWith('GHOST-2')));
+    // a memory a later version left (a level above this one's) is no first look again: a record planted then is nobody's
+    p.runUntilIdle();
+    const { sig: seenSig, ...seen } = tryJson(seenFile(p.repo, home));
+    assert.equal(seen.jobs, 2);
+    fs.writeFileSync(seenFile(p.repo, home), JSON.stringify(sign({ ...seen, jobs: 3 }, { key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: seenSig.at })));
+    fs.mkdirSync(p.state('jobs', 'GHOST-3'), { recursive: true });
+    fs.writeFileSync(p.jobFile('GHOST-3', 'status.json'), JSON.stringify({ id: 'GHOST-3', type: 'task', kind: 'code', state: 'done', attempt: 1, acked: false }));
+    assert.ok(!listed().some((j) => j.startsWith('GHOST-3')), 'a command never lists it');
+    p.runUntilIdle();
+    assert.match(hubLog(), /status\.json: not acted on, nextlevel can't trace it \(it has no signature\): the record of job GHOST-3/);
+    assert.ok(!fs.existsSync(p.jobFile('GHOST-3', 'status.json')));
+    assert.equal(tryJson(seenFile(p.repo, home)).jobs, 2);
   } finally {
     p.cleanup();
   }

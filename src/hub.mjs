@@ -489,11 +489,10 @@ function setStatus(id, patch) {
   return s;
 }
 function allJobs() {
-  if (!fs.existsSync(JOBS)) return [];
-  // (and the jobs the hub's memory has a record for: a job's folder deleted whole is read, set aside as gone and put
-  // back from the hub's copy, like its record alone)
+  // (and the jobs the hub's memory has a record for: a job's folder deleted whole, or the jobs folder itself, is read,
+  // set aside as gone and put back from the hub's copy, like its record alone)
   const known = [...seenLook().map.keys()].map((n) => /^state:jobs\/([^/]+)\/status\.json$/.exec(n)?.[1]).filter(Boolean);
-  return [...new Set([...fs.readdirSync(JOBS), ...known])]
+  return [...new Set([...(fs.existsSync(JOBS) ? fs.readdirSync(JOBS) : []), ...known])]
     .map((id) => jobStatus(id))
     .filter(Boolean)
     .sort((a, b) => String(a.createdAt || '').localeCompare(String(b.createdAt || '')));
@@ -2556,7 +2555,9 @@ const storeWords = (file) =>
 const RECORD_LEVEL = { 'status.json': 1, 'job.json': 2 };
 const JOBS_LEVEL = 2;
 const recordLevel = (file) => RECORD_LEVEL[path.basename(file)] || 0;
-const jobsLevel = (v) => (v === true ? 1 : v === 2 ? 2 : 0);
+// (a number above this version's is a later version's, which took all this one takes: read as this one's, so a Go back
+// from it doesn't open the first look again for a record planted under a new name)
+const jobsLevel = (v) => (v === true ? 1 : Number.isSafeInteger(v) && v >= 2 ? Math.min(v, JOBS_LEVEL) : 0);
 const isJobRecord = (file) => path.dirname(path.dirname(file)) === JOBS && recordLevel(file) > 0;
 const bodyOf = (obj) => {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return obj;

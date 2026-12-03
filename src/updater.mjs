@@ -235,14 +235,15 @@ const binOf = (name) => (name ? path.join(versionPath(name), 'bin', 'nextlevel.m
 const fromBinOf = (p) => (p.from && fs.existsSync(binOf(p.from)) ? binOf(p.from) : BIN);
 // A file a plan names for going back: a path in the project, and a commit
 const safeRel = (f) => typeof f === 'string' && f !== '' && !path.isAbsolute(f) && !f.split(/[\\/]/).includes('..') && !/[\0:]/.test(f);
-function runIn(root, bin, args, { timeoutMs = 10 * 60_000 } = {}) {
+function runIn(root, bin, args, { timeoutMs = 10 * 60_000, maxBuffer = 1024 * 1024 } = {}) {
   // (the jobs it queues are the update's own, which its hold lets through: never the hubs' or dashboards' environment)
-  const r = spawnSync(process.execPath, [bin, '--project', root, ...args], { cwd: root, env: ownerEnv(running ? { NEXTLEVEL_UPDATE_ID: running } : {}), encoding: 'utf8', windowsHide: true, timeout: timeoutMs });
+  const r = spawnSync(process.execPath, [bin, '--project', root, ...args], { cwd: root, env: ownerEnv(running ? { NEXTLEVEL_UPDATE_ID: running } : {}), encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer });
   return { code: r.status ?? 1, out: `${r.stdout || ''}${r.stderr || ''}`.trim() };
 }
 // A job's state as that project's nextlevel says it (`status --json`), or '' when it can't be had
 function jobStateOf(root, bin, job) {
-  const r = runIn(root, bin, ['--no-update', 'status', '--json'], { timeoutMs: 2 * 60_000 });
+  // (every job the project ever ran is in the answer: about 170 bytes each, so Node's 1 MB would cut it near 6,000 jobs)
+  const r = runIn(root, bin, ['--no-update', 'status', '--json'], { timeoutMs: 2 * 60_000, maxBuffer: 256 * 1024 * 1024 });
   try {
     const jobs = JSON.parse(r.out.slice(r.out.indexOf('{'))).jobs;
     return String((Array.isArray(jobs) ? jobs : []).find((j) => j?.id === job)?.state || '');

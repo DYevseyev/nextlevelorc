@@ -315,7 +315,7 @@ worker's attempt, and by commands. `STORES_SIGNED` is 4.
   doesn't read it per job.
 - Not yet: `job.json` (its `resolved` arguments start the engine), `run.json` (the pids the hub stops), process
   records, the guard's records.
-As built (2B-1b7, what a job runs): `jobs/<id>/job.json`, written only by the hub (a task's start, a check, a git
+As built (2B-1b7, what a job runs): `jobs/<id>/job.json`, written by the hub (a task's start, a check, a git
 job). `STORES_SIGNED` is 5.
 - `jobSpec` and `writeJob` go through the stores' check under `state:jobs/<id>/job.json`. `seen.json`'s `jobs` says
   how far the first look went: `true` for `status.json`, `2` for `job.json` too, so a hub that took the status
