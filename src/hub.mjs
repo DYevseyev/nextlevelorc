@@ -450,6 +450,8 @@ const settingsWrite = (file, value, { onlyIf = null } = {}) => {
   writeStore(file, value, { checked: true });
   return true;
 };
+// (`fn` gets the settings and returns them changed: it must not read them again itself, getSettings, since a store that
+// has to be set right is set right under this same lock)
 const updateSettings = (fn, events) => updateJsonFile(SETTINGS, fn, { autopilot: CFG.config.hub.autopilot }, { onLock: lockLog(SETTINGS, events), read: () => settingsRead(true), write: settingsWrite });
 const setSetting = (k, v) => updateSettings((s) => ({ ...s, [k]: v }));
 // Run a round now's count (round-now.json: the dashboard raises it; an agent can write it too): a whole number, else 0
@@ -5993,6 +5995,7 @@ const seenJob = (id) => {
 // What holds autopilot's next round now (the orchestrator's lock test on Antigravity), in words for Home; '' when nothing
 let roundHeld = '';
 // (kept in settings.json too, when it changes: Home is read by the dashboard's and the status command's processes)
+const keyHold = () => (signingKey({ create: true }).key ? '' : "nextlevel's signing key can't be had, so what turned autopilot on can't be checked: no round starts until the key is set right (What needs you says how)");
 function holdRounds(text) {
   roundHeld = text || '';
   if ((getSettings().roundHeld || '') !== roundHeld) setSetting('roundHeld', roundHeld || null);
@@ -6033,7 +6036,10 @@ async function autopilotTick() {
   // what it waits for. The hub starts the lock test itself when agy, its model or its arguments change.
   // The one-click update holds new rounds as the lock test does: no round, no fuse, its triggers kept for afterwards (a task
   // that ended while it waited starts one then; the update itself is no real event)
-  if (holdRounds(updateHold?.text || lockGate('orchestrator', CFG.orchestrator))) return;
+  // And with no signing key (gone though the project had one, unreadable, not the recorded one) the hub's files are read
+  // as they are, settings.json and its autopilot switch among them: anyone who can delete a file could have written
+  // them, so no round starts until the owner sets the key right (Home's card says how). Held like the others: no fuse.
+  if (holdRounds(keyHold() || updateHold?.text || lockGate('orchestrator', CFG.orchestrator))) return;
   // Something must have happened: the owner, a task attempt's end, or (under the brake) a check, push or merge ending, a
   // wake-up, the round after work moved, a cut-off round's retry. Nothing else starts a round (lib/rounds.mjs).
   const want = rounds((s, now) => {

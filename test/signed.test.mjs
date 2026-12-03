@@ -723,6 +723,30 @@ test("the cards' stores (notes.json): a command signs what it writes and the hub
   }
 });
 
+test("a signing key that is gone, and settings.json written by hand with autopilot on: no round starts, and Home says what it waits for", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    p.runUntilIdle(); // (the hub makes the key as it starts)
+    assert.equal(p.hub(['note', 'add', 'Use pnpm']).code, 0); // (the owner acted: a round is owed once autopilot is on)
+    const kf = keyFile(p.repo, p.env.HOME);
+    fs.rmSync(kf);
+    fs.writeFileSync(p.state('settings.json'), JSON.stringify({ autopilot: true, onAt: new Date().toISOString() }));
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    bg = p.hubInBackground(['run', '--tick-ms', '50'], { STUB_ORCH_PLAY: 'status' });
+    await waitUntil('the rounds to be held for the key', () => /signing key can't be had.*no round starts/.test(tryJson(p.state('settings.json'))?.roundHeld || ''));
+    await hubRounds(p, 5);
+    assert.doesNotMatch(hubLog(), /a round starts|orchestrator cycle started/);
+    assert.ok(!fs.existsSync(kf), 'the hub made no new key');
+    assert.match(p.hub(['status']).out, /signing key can't be had/);
+    assert.equal(bg.exitCode, null, 'the hub runs');
+  } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
 test("settings.json: the dashboard signs what it writes and the hub takes it; autopilot turned on by hand while the hub runs is set aside, no round starts and the hub's last one is put back; with the hub stopped the dashboard reads the hub's last good copy and builds on it", async () => {
   const p = makeProject();
   let bg;
