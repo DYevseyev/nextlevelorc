@@ -5838,10 +5838,11 @@ async function runGitJob(job) {
     guardClose(key);
   }
   const state = r.ok ? 'done' : r.held ? 'blocked' : 'failed';
+  // A merge or a branch deleted moved work (FR-019); a commit never does. Noted before the job says how it ended: the
+  // command that waits for it returns then, and what it reads next (rounds.json) already has the event
+  if (r.ok && r.moved) workMoved(r.moved);
   setStatus(job.id, { state, detail: r.detail, ...(r.conflicts ? { conflicts: r.conflicts } : {}), finishedAt: now(), acked: false });
   log(`finished ${job.id}: ${state} · ${r.detail}`);
-  // A merge or a branch deleted moved work (FR-019); a commit never does
-  if (r.ok && r.moved) workMoved(r.moved);
   if (r.ok && job.op === 'merge' && /was merged/.test(r.moved || '')) {
     try {
       testerAfterMerge(job);
