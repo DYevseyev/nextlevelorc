@@ -26,6 +26,7 @@ import { FROM, POLICY_FILE_NAME, POLICY_MAX, readPolicyState, threatModelOf } fr
 import { LABEL_KIND, LABEL_PROJECT, POLICY_FILE, ROLE_FILE, accountKey, containerName, loginArgs, memoryLimit, scanRunArgs, volumes } from './lib/securityspec.mjs';
 import { fileURLToPath } from 'node:url';
 import { clockNow } from './lib/clock.mjs';
+import { checkAsk, writeAsk } from './lib/asks.mjs';
 import { readWatch, seenNews, watchFile, withAnswer } from './lib/daybreakwatch.mjs';
 import { readJsonFile, updateJsonFile } from './lib/filelock.mjs';
 
@@ -84,8 +85,11 @@ export function requestScan({ root, config, hubAlive }, { deep = false } = {}) {
   const p = securityProfile(config);
   if (!p) return { ok: false, message: 'The security engineer is off: turn it on first (the Team page, or nextlevel team set security --engine codex --daybreak on). Nothing was asked.' };
   const id = newScanId();
-  fs.mkdirSync(requestsDir(root), { recursive: true });
-  fs.writeFileSync(path.join(requestsDir(root), `${id}.json`), `${JSON.stringify({ id, deep: !!deep, at: new Date().toISOString() })}\n`);
+  try {
+    writeAsk(path.join(requestsDir(root), `${id}.json`), { id, deep: !!deep, at: new Date().toISOString() }); // (signed: 2B-1b12)
+  } catch (err) {
+    return { ok: false, message: `Can't ask for the scan: ${err.message}` };
+  }
   return { ok: true, id, message: `Asked for a ${deep ? 'deep ' : ''}scan (${id}). ${hubAlive() ? 'The hub starts it at its next look' : 'The hub starts it when it runs (START.cmd -> 4)'}` };
 }
 
@@ -277,7 +281,9 @@ export function securityPage({ root, stateDir, config }, { pending = [] } = {}) 
 }
 
 // ---------- the hub's side ----------
-// The owner's requests, oldest first: [{ id, deep, at }] (a file that isn't one is removed)
+export const scanRequestsDir = requestsDir;
+// The owner's requests, oldest first: [{ id, deep, at, file, rid }]. Each is one nextlevel signed (2B-1b12: `checkAsk`,
+// the hub's check; one that isn't is set aside by the hub, never run and never deleted here)
 export function pendingRequests(root) {
   let names = [];
   try {
@@ -294,7 +300,9 @@ export function pendingRequests(root) {
     } catch {
       // not one
     }
-    if (r && typeof r === 'object' && typeof r.id === 'string' && SCAN_ID.test(r.id) && `${r.id}.json` === n) out.push({ id: r.id, deep: r.deep === true, at: String(r.at || ''), file });
+    const v = checkAsk(file, r, 'scan');
+    if (!v.ok) continue;
+    if (r && typeof r === 'object' && typeof r.id === 'string' && SCAN_ID.test(r.id) && `${r.id}.json` === n) out.push({ id: r.id, deep: r.deep === true, at: String(r.at || ''), file, rid: v.rid });
     else fs.rmSync(file, { force: true });
   }
   return out;

@@ -23,7 +23,9 @@ field report that blocks someone comes first. `docs/HISTORY.md` has what is done
   each project runs) are signed with a key for the PC: no command builds on one written by hand, the launcher warns,
   and the doctor's `pc.key` or the installer takes it as it is after showing it; the hub looks at them at each tick,
   and a change nextlevel didn't sign is a Home card with Seen, with tasks held when it is this project's own line.
-  Next: scan and tester requests, then the launcher refusing, one release later.
+  Since 2B-1b12 the asks for a tester's run and for a scan are signed too (one written by hand is set aside, nothing
+  runs), and the note that an older nextlevel ran here is only for a hub that started after it.
+  Next: the launcher refusing, one release later.
 - **The agents as another Windows user** (FR-017 part 2B: a separate account, a container or WSL). Every agent runs as
   your own user today, so an engine without its own permission checks can read and write anything you can
   (`docs/KNOWN_ISSUES.md`, "What an agent running as the owner can still do"). This turns what stays open into walls.

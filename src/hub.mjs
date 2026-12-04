@@ -111,12 +111,12 @@ import { holdFor as updateHoldFor, queuedByUpdate, updateRunView } from './updat
 import { AVAILABLE_EVERY_MS, CHECKED, describeTool, hasVersions, ownerSaysNoUpdates, readAvailable, rememberProject, thisVersion, toolGit, updateBlocker, updatesOff } from './lib/update.mjs';
 import { cmdReport, fileShownReport, redactReport, reportSecrets } from './report.mjs';
 import { cmdTeam } from './team.mjs';
-import { approvedPolicy, changePolicy, cmdDaybreakProcess, cmdScanProcess, cmdSecurity, daybreakSeen, draftSource, pendingRequests, readPolicy, readWatchFile, recoverScans, requestDraft, requestScan, requestStop, scanTrusted, securityPage, watchOf } from './security.mjs';
+import { approvedPolicy, changePolicy, cmdDaybreakProcess, cmdScanProcess, cmdSecurity, daybreakSeen, draftSource, pendingRequests, readPolicy, readWatchFile, recoverScans, requestDraft, requestScan, requestStop, scanRequestsDir, scanTrusted, securityPage, watchOf } from './security.mjs';
 import { DIGEST as SCANNER_DIGEST } from './lib/securityimage.mjs';
 import { droppedModel, untold, watchDue, watchWords, withTold } from './lib/daybreakwatch.mjs';
 import { DRAFT_WARNING, POLICY_MAX, POLICY_WHY, mayDraft, policyText, policyWhat } from './lib/securitypolicy.mjs';
 import { leaseHolder, listScans, readScan, runningScan } from './lib/securityscan.mjs';
-import { capProblem, cmdAcceptProcess, cmdTester, evidenceFile, hubRequest, listRuns, ownerPersona, ownerRun, pendingRuns, pruneRuns, readRun, recordStart, recoverRuns, runView, runningRun, testerView, writeRun } from './tester.mjs';
+import { capProblem, cmdAcceptProcess, cmdTester, evidenceFile, hubRequest, listRuns, ownerPersona, ownerRun, pendingRuns, pruneRuns, readRun, recordStart, recoverRuns, requestDirs, runView, runningRun, testerView, writeRun } from './tester.mjs';
 import { VERSION_EVERY_MS, VERSION_WAIT_MS, changesWords, deployEnvs, deployedBySome, failedStep, fixDraft, planChanges, resultKey, specAcceptance, versionNames } from './lib/acceptloop.mjs';
 import { planPathProblem, readPlan } from './lib/acceptance.mjs';
 import { safeText } from './lib/evidence.mjs';
@@ -131,6 +131,7 @@ import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRec
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
 import { PC_LOOK, PC_LOOK_NAME, judgePcLook, lookRecordShape, ownWords, pcLookNow } from './lib/pclook.mjs';
 import { pcAwayFile, pcKeyFile, pcMarkerFile } from './lib/pcfiles.mjs';
+import { setAskHooks } from './lib/asks.mjs';
 import { STORES_SIGNED, awayFile, awayStanding, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify, readNow } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
@@ -2583,6 +2584,7 @@ const bodyOf = (obj) => {
   return rest;
 };
 let seenMem = null; // Map store name -> the highest seq the hub took
+let seenGen = 0; // counts the times the hub started its memory again for a new key (a look that spans one starts again)
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
 let HUB_BORN = 0; // when this hub's loop started (ms, the real clock: a note's signed time is the real clock's too)
@@ -2701,6 +2703,7 @@ function awayNote() {
   seenJobs = 0; // (the older version wrote job records too: those there now are taken once more, jobsTick)
   seenMem.clear();
   adoptedSaid.clear();
+  dropUnsignedAsks();
   try {
     writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
     fs.rmSync(f, { force: true });
@@ -2723,11 +2726,15 @@ function storeCopy(file, { seq } = {}) {
   return bodyOf(raw);
 }
 // The hub took this content of a store at this number: remembered, and kept as the last good copy
-function takeStore(file, seq, body) {
+// `under`: the key the caller signed or checked the store with. When the owner's new key was seen since (this look at
+// the key is the one that sees it), the store on disk is under the old one while the memory just started again: it is
+// signed again with the new key, or the hub's next read would set its own store aside.
+function takeStore(file, seq, body, under = null) {
   const k = signingKey();
   if (!k.key) return;
   seenSeqs().set(storeName(file), seq);
   try {
+    if (under && seq > 0 && !under.equals(k.key)) writeJson(file, sign(bodyOf(body), { key: k.key, purpose: 'state', name: storeName(file), by: signerNow(), at: clockIso(), seq }));
     // (0: the hub saw that there is none yet, so a copy from before the owner's new key isn't one to put back)
     if (seq > 0) writeJson(copyFile(file), sign(bodyOf(body), { key: k.key, purpose: 'guard', name: copyName(file), by: 'hub', at: clockIso(), seq }));
     else fs.rmSync(copyFile(file), { force: true });
@@ -2745,6 +2752,7 @@ function jobsTick() {
   if (SIGNER !== 'hub' || !signingKey().key) return;
   seenSeqs();
   if (seenJobs >= JOBS_LEVEL || seenStrict) return;
+  const gen = seenGen;
   seenBatch = true;
   jobsAdopted = 0;
   try {
@@ -2756,7 +2764,7 @@ function jobsTick() {
   } finally {
     seenBatch = false;
   }
-  if (!seenMem) return; // (the key changed under the look: the next one starts again)
+  if (!seenMem || gen !== seenGen) return; // (the key changed under the look: the next one starts again)
   seenJobs = JOBS_LEVEL;
   try {
     writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(signingKey()));
@@ -2787,7 +2795,7 @@ function writeStore(file, body, { checked = false } = {}) {
   }
   const seq = last + 1;
   writeJson(file, sign(bodyOf(body), { key: k.key, purpose: 'state', name, by: signerNow(), at: clockIso(), seq }));
-  if (hub) takeStore(file, seq, bodyOf(body));
+  if (hub) takeStore(file, seq, bodyOf(body), k.key);
 }
 // Read a store: its content without the signature, or null (none, or no JSON). The hub checks it against its memory and
 // puts the last good one back; another process (a command, the dashboard alone) takes one that is signed and not below
@@ -2805,7 +2813,7 @@ function readStore(file, { lock = '', locked = false } = {}) {
   const entry = look.map.get(name);
   const v = raw === null ? { ok: false, why: none ? 'it is gone' : "it isn't JSON" } : verify(raw, { key: k.key, purpose: 'state', name });
   if (v.ok && Number.isSafeInteger(v.seq) && (entry === undefined || v.seq >= entry)) {
-    if (hub && v.seq !== entry) takeStore(file, v.seq, bodyOf(raw));
+    if (hub && v.seq !== entry) takeStore(file, v.seq, bodyOf(raw), k.key);
     return bodyOf(raw);
   }
   const copy = storeCopy(file, entry !== undefined ? { seq: entry } : {});
@@ -3204,22 +3212,48 @@ function signingKey({ create = false } = {}) {
   if (before?.key && !before.key.equals(k.key)) {
     log("nextlevel's signing key changed (the owner's fix): requests are checked with the new one from now on");
     if (actedMem) saveActed();
-    seenMem = null; // (the stores' memory started again with the new key: each store is taken as it is, once, and signed with it)
+    // The stores' memory starts again with the new key: each store is taken as it is, once, and signed with it. The
+    // hub starts it empty by itself, as the owner's fix writes it, and doesn't read the file: its own write of the
+    // older memory may have landed after the fix's (2B-1b12). Another process reads the file again.
+    if (SIGNER === 'hub') {
+      seenMem = new Map();
+      seenStrict = false;
+      seenAway = 0;
+      seenJobs = 0;
+      seenPc = false;
+      adoptedSaid.clear();
+      seenGen++;
+      // (its look at the PC's files was signed with the old key, and its own write of it may have landed after the
+      // fix took it away: gone, so the next look is a first one and not "changed outside nextlevel")
+      fs.rmSync(pcLookFile(), { force: true });
+      pcStampSeen = '';
+      try {
+        writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(signKeyCache));
+      } catch (err) {
+        log(`couldn't keep the hub's memory of its stores: ${err.message}`);
+      }
+    } else seenMem = null;
   }
   return signKeyCache;
 }
 const reqName = (file) => stateName(path.relative(DIR, file));
+// What a request is signed as: its name under the state folder, or, for one in the guard's folder (the owner's asks
+// for a tester's run or a scan, the hub's own: 2B-1b12), its name there under the guard's purpose
+function reqSig(file) {
+  const g = path.relative(guardDir(ROOT, AGENTS_HOME), file);
+  return g && !g.startsWith('..') && !path.isAbsolute(g) ? { purpose: 'guard', name: `guard:${g.split(path.sep).join('/')}` } : { name: reqName(file) };
+}
 // Write a request signed (a command, the dashboard or the hub). A key that can't be had stops the write, saying why.
 function writeSigned(file, obj) {
   const k = signingKey({ create: true });
   if (!k.key) throw new Error(k.problem || "nextlevel's signing key can't be had");
-  writeJson(file, sign(obj, { key: k.key, name: reqName(file), by: signerNow(), at: clockIso() }));
+  writeJson(file, sign(obj, { key: k.key, ...reqSig(file), by: signerNow(), at: clockIso() }));
 }
 // -> { ok, by, at } | { ok: false, why } | { hold: why } (no key: nothing is acted on, nothing is set aside)
 function checkSigned(file, obj) {
   const k = signingKey();
   if (!k.key) return { hold: k.problem || "nextlevel's signing key isn't there yet: the hub makes it as it starts" };
-  return verify(obj, { key: k.key, name: reqName(file) });
+  return verify(obj, { key: k.key, ...reqSig(file) });
 }
 // The ids of the requests acted on (the guard's acted.json, signed by the hub; kept in memory too, so a file put back
 // or rewritten changes nothing while the hub runs). A record that doesn't verify: requests signed before this hub
@@ -3284,6 +3318,46 @@ function requestProblem(file, obj, { trigger = false } = {}) {
   if (!trigger && (typeof obj.rid !== 'string' || !obj.rid)) return 'it has no request id';
   if (!trigger && acted().has(obj.rid)) return 'it was acted on already (a copy of a request nextlevel took)';
   return '';
+}
+// ---------- the asks for a tester's run and for a scan (2B-1b12) ----------
+// Signed like a queued job (with an id, taken once, never older than the record of what was acted on), in the team's
+// folder under the requests' purpose and in the guard's folder under the guard's. The hub sets aside one that isn't;
+// a command or the dashboard, which only list them, leave it out and leave the rest to the hub.
+const ASK_KINDS = { 'tester-run': "a request for a tester's run", scan: 'a request for a security scan' };
+const signAsk = (file, obj) => writeSigned(file, { ...obj, rid: randomBytes(8).toString('hex') });
+function askCheck(file, obj, kind) {
+  const shaped = !!obj && typeof obj === 'object' && !Array.isArray(obj);
+  if (SIGNER !== 'hub') {
+    const v = shaped ? checkSigned(file, obj) : { ok: false };
+    return v.ok ? { ok: true, by: v.by, rid: String(obj.rid || '') } : { ok: false };
+  }
+  const why = shaped ? requestProblem(file, obj) : "it isn't a JSON object";
+  if (why === null) return { ok: false }; // (no key: it waits; Home says why)
+  if (why) {
+    untraced({ file, kind, why, what: ASK_KINDS[kind] || 'a request' });
+    return { ok: false };
+  }
+  return { ok: true, by: obj.sig.by, rid: obj.rid };
+}
+setAskHooks({ write: signAsk, check: askCheck });
+// An older nextlevel ran here under the owner's note (awayNote): what it asked for, unsigned, isn't run and isn't a
+// forgery to tell the owner about. Dropped, with a line each.
+function dropUnsignedAsks() {
+  for (const dir of [...requestDirs(ROOT, DIR), scanRequestsDir(ROOT)]) {
+    let names = [];
+    try {
+      names = fs.readdirSync(dir).filter((n) => n.endsWith('.json'));
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      const file = path.join(dir, n);
+      const r = readJson(file);
+      if (!r || typeof r !== 'object' || Array.isArray(r) || r.sig !== undefined) continue;
+      fs.rmSync(file, { force: true });
+      log(`${rel(file)}: dropped, a request the older nextlevel left unsigned: ask again if you want it`);
+    }
+  }
 }
 const readUntraced = () => {
   try {
@@ -3853,8 +3927,8 @@ function agyHoldTick(queued) {
   const h = agyHold();
   if (!h || queued.some((j) => j.type === 'task' && jobStatus(j.id)?.waitingFor === 'agy')) return; // (the gate looks after it)
   if (keptTrial({ cache: trialStore() }, h.key)?.ok) {
+    log(`Antigravity ${versionShort(h.version)} passed the trial since: its card goes`); // (said first, as below)
     setAgyHold(null);
-    log(`Antigravity ${versionShort(h.version)} passed the trial since: its card goes`);
     return;
   }
   if (h.again) {
@@ -4450,10 +4524,11 @@ async function runPush(job) {
   } finally {
     guardClose(key);
   }
+  // A push that sent commits moved work (FR-019); one with nothing new didn't. Noted before the job says how it ended,
+  // as a git job does: the command that waits for it reads rounds.json with the event in it
+  if (r.state === 'done' && r.push?.count > 0) workMoved(`${r.push.count} commit(s) were pushed to ${r.push.target}`);
   setStatus(job.id, { state: r.state, detail: r.detail, exitCode: r.code ?? null, push: r.push || null, finishedAt: now(), acked: false });
   log(`finished ${job.id}: ${r.state}`);
-  // A push that sent commits moved work (FR-019); one with nothing new didn't
-  if (r.state === 'done' && r.push?.count > 0) workMoved(`${r.push.count} commit(s) were pushed to ${r.push.target}`);
   if (r.state === 'done' && r.push?.count > 0) {
     try {
       testerAfterPush(r.push);
@@ -7189,6 +7264,7 @@ function securityTick() {
   const [ask] = pendingRequests(ROOT);
   if (!ask) return;
   if (updateHold) return; // (it waits for the update, as new tasks do)
+  markActed(ask.rid); // (taken once: a copy of it put back is set aside, 2B-1b12)
   fs.rmSync(ask.file, { force: true });
   proposeSecurityFile();
   const what = Buffer.from(JSON.stringify({ id: ask.id, deep: ask.deep })).toString('base64url');
@@ -7516,6 +7592,16 @@ function acceptEnv() {
   for (const [k, v] of Object.entries(process.env)) if (keep.test(k) && !DOTENV_KEYS.includes(k) && !SECRET_NAME.test(k)) env[k] = v;
   return { ...env, NEXTLEVEL_ROOT: ROOT };
 }
+// The hub's own ask for a run (after a task's merge, a deploy, on a schedule): signed by the hub. -> whether it was asked
+function hubAsk(ask) {
+  try {
+    hubRequest(ROOT, ask);
+    return true;
+  } catch (err) {
+    log(`tester: couldn't ask for ${ask.plan} on ${ask.env} (${ask.by}): ${err.message}`);
+    return false;
+  }
+}
 function testerTick() {
   try {
     deployTick();
@@ -7531,6 +7617,7 @@ function testerTick() {
   const asks = pendingRuns(ROOT, DIR);
   if (!asks.length || updateHold) return; // (it waits for the update, as new tasks do)
   const ask = asks[0];
+  markActed(ask.rid); // (taken once: a copy of it put back is set aside, 2B-1b12)
   fs.rmSync(ask.file, { force: true });
   const t = CFG.config.tester;
   const refuse = (why) => {
@@ -7737,7 +7824,7 @@ function testerAfterMerge(job) {
   if (planChanged) log(`tester: task ${job.task}'s merge changes ${want.plan}, the plan its Acceptance: line names: its run says so`);
   const extra = planChanged ? { planChanged: true } : {};
   if (!deployedBySome(t, env)) {
-    hubRequest(ROOT, { plan: want.plan, env, by: 'task', task: job.task, ...extra });
+    if (!hubAsk({ plan: want.plan, env, by: 'task', task: job.task, ...extra })) return;
     return log(`tester: task ${job.task} merged: ${want.plan} runs on ${env}`);
   }
   mkdirp(guard().dir);
@@ -7794,11 +7881,12 @@ function deployTick() {
     const covered = tasks.filter((x) => x.env === d.env && isAncestor(x.commit, d.sha));
     tasks = tasks.filter((x) => !covered.includes(x));
     const plans = plansFor(d.env);
+    let asked = 0;
     for (const plan of plans) {
       const task = covered.find((x) => x.plan === plan);
-      hubRequest(ROOT, { plan, env: d.env, by: task ? 'task' : 'deploy', ...(task ? { task: task.task } : {}), ...(task?.planChanged === true ? { planChanged: true } : {}) });
+      asked += +hubAsk({ plan, env: d.env, by: task ? 'task' : 'deploy', ...(task ? { task: task.task } : {}), ...(task?.planChanged === true ? { planChanged: true } : {}) });
     }
-    log(`tester: ${d.branch} at ${short(d.sha)} is deployed to ${d.env}${d.seen ? '' : ' (by its wait)'}: ${plans.length} acceptance plan(s) run${covered.length ? `, after task(s) ${covered.map((x) => x.task).join(', ')}` : ''}`);
+    log(`tester: ${d.branch} at ${short(d.sha)} is deployed to ${d.env}${d.seen ? '' : ' (by its wait)'}: ${asked} acceptance plan(s) run${asked < plans.length ? ` (${plans.length - asked} couldn't be asked: above)` : ''}${covered.length ? `, after task(s) ${covered.map((x) => x.task).join(', ')}` : ''}`);
   }
   writeJson(afterTasksFile(), tasks);
 }
@@ -7831,10 +7919,10 @@ function scheduleTick() {
     }
     const waiting = pendingRuns(ROOT, DIR).filter((a) => a.env === s.env);
     const plans = (s.plans.length ? s.plans : plansFor(s.env)).filter((plan) => !waiting.some((a) => a.plan === plan));
-    for (const plan of plans) hubRequest(ROOT, { plan, env: s.env, by: 'schedule' });
+    const asked = plans.filter((plan) => hubAsk({ plan, env: s.env, by: 'schedule' })).length;
     next[key] = { next: new Date(nowMs + s.minutes * 60_000).toISOString(), last: new Date(nowMs).toISOString() };
     changed = true;
-    log(`tester: the schedule (${key}): ${plans.length} acceptance plan(s) run`);
+    log(`tester: the schedule (${key}): ${asked} acceptance plan(s) run${asked < plans.length ? ` (${plans.length - asked} couldn't be asked: above)` : ''}`);
   }
   if (changed) {
     mkdirp(guard().dir);

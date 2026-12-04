@@ -2339,3 +2339,18 @@ One entry each: date, decision, why, alternatives.
   the hub's own millisecond, or a clock set back, leaves the note for the next start, which is the safe side. A note
   from `nextlevel channel` likewise stands until the hub next starts, which is when the other version runs. Alternative: the hub
   deriving the hold from the update's plan and status; a change to the update's protocol, not needed for this.
+- 2026-12-04 — **The asks for a tester's run and for a scan are signed like queued jobs** (FR-017 part 2B, 2B-1b12).
+  The team's folder under the requests' purpose, the two in the guard's folder under the guard's, each with an id
+  taken once and the 30-day rule; the 10-minute rule of a wake-up doesn't apply (an ask waits for a free slot, the
+  lease, a stopped hub). The reader no longer deletes what it can't use: the hub sets it aside as untraced, with the
+  card and one phone message (a forged scan spends tokens with the sign-in mounted; the owner should hear). Who asked
+  is the folder and the signature: the hub's words `deploy`, `task` and `schedule` count only in an ask the hub
+  signed, an ask an agent's session signed in the owner's folder is held to the cap, and the team's folder is the
+  team's whoever signed. `src/tester.mjs` and `src/security.mjs` get the signer and the check from the hub
+  (`src/lib/asks.mjs`), since they can't import `hub.mjs`. `STORES_SIGNED` stays 7: these are short-lived, and a
+  hub that takes the stores' note drops the unsigned asks the older version left with a log line, no card. An unsigned
+  ask written just before the first update to this version is set aside with the card (the owner asks again). The
+  owner's new key removes `pc-look.json`, so the hub makes a first look instead of saying its record was changed. On
+  a key change the running hub starts its memory of the stores empty by itself, as the fix writes it, instead of
+  reading the file: its own write of the older memory can land after the fix's, and it then set aside what it had
+  signed itself (the fix writes the key's record last, which left that window of two renames).

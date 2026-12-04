@@ -351,7 +351,12 @@ export async function cmdHandoff(argv, ctx) {
       }
       let x = store.handoff.add({ what, where, why, task, accept });
       if (accept) {
-        const run = writeRequest(teamRequestDir(ctx.tester.stateDir), { plan: accept.plan, env, card: x.id });
+        let run = '';
+        try {
+          run = writeRequest(teamRequestDir(ctx.tester.stateDir), { plan: accept.plan, env, card: x.id });
+        } catch (err) {
+          throw new Error(`${x.id} was added, but its acceptance run wasn't asked: ${err.message}`);
+        }
         x = store.handoff.acceptRun(x.id, { id: run, end: 'asked', planHash: accept.planHash, by: 'card' });
         print({ ok: true, item: x, run }, `Added ${x.id}, with ${accept.plan} on ${env} as ${ctx.tester.base} has it now (${accept.commit.slice(0, 8)}). The hub runs it (${run}): a pass makes the card "Verified" for the owner, a failure leaves a fix draft for you. Don't tell the owner yet: the hub does when the card needs them.`);
         return 0;

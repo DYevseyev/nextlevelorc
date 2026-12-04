@@ -273,6 +273,9 @@ the stores signed so far.
   note waits, so the hub that still runs before a Go back's switch doesn't use it up.
 - This is the update "signing the stores as the owner's": the note comes from the owner's process, after the click, and
   what the older version wrote in between was acted on by that version anyway.
+- Since 2B-1b12 the asks for a tester's run (`.nextlevel/tester/requests/`, the guard's `tester-requests/`) and for a
+  scan (the guard's `security-requests/`) are signed (`signAsk`, `askCheck` in `hub.mjs`, through `src/lib/asks.mjs`):
+  taken once by their id, set aside as untraced when not; a hub that takes the note drops the unsigned ones.
 - Since 2B-1b12 a hub takes the note only if it started after the note was signed (the real clock on both sides):
   the hub that was running when the note was left has seen nothing unsigned. `update/hold.json` isn't signed, and the
   rule above rested on it alone: deleting it during a Go back's wait made the running hub take every store as it is.
