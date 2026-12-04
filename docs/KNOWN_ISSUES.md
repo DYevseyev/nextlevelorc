@@ -1154,6 +1154,11 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
 - **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
   `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor
   scan and tester requests. `channels.json` and `versions.json` are signed since 2B-1b10 (next point).
+- **A new key while the hub runs has a narrow window left.** `nextlevel doctor --fix state.key` writes the hub's
+  two records, the key and then the key's record, which a running hub goes by. A hub that writes its memory of the
+  stores between the fix's write of it and the key's record (two file renames) reads its own older one afterwards,
+  can't check it with the new key, and sets aside the stores it signed itself, with the card. Stop the hub before the
+  fix, or run the fix again. The hub starting that memory empty by itself on a key change closes it (the next step).
 - **The update's hold file isn't signed.** `update/hold.json` in the nextlevel folder says which projects wait while
   an update runs. One written by hand holds nothing unless it names the update in progress, and then it only holds
   more; deleting it lets new tasks start during the update's wait (the update still waits for what runs, and stops

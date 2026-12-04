@@ -188,12 +188,15 @@ export function newSigningKey(root, { home, at = new Date().toISOString() } = {}
   const key = randomBytes(KEY_BYTES);
   // (the record of the requests acted on starts again empty: nothing signed with the old key is good any more. A running
   // hub signs its own record again with the new key when it sees the marker change)
+  // The key's record last: a running hub goes by it to see that the key changed, and then reads its memory of the
+  // stores again. Written before the memory was replaced, the hub found the old one, which the new key doesn't verify,
+  // and set aside what it had signed itself.
   for (const [file, text] of [
-    [keyFile(root, home), `${key.toString('hex')}\n`],
-    [markerFile(root, home), `${JSON.stringify({ since: at, keyHash: keyHash(key), stores: true }, null, 2)}\n`],
     [actedFile(root, home), emptyActed(key, at)],
     // (the stores' memory too: the hub then takes each store as it is, once, and signs it with the new key)
     [seenFile(root, home), emptySeen(key, at)],
+    [keyFile(root, home), `${key.toString('hex')}\n`],
+    [markerFile(root, home), `${JSON.stringify({ since: at, keyHash: keyHash(key), stores: true }, null, 2)}\n`],
   ]) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
