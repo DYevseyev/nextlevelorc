@@ -2364,7 +2364,9 @@ One entry each: date, decision, why, alternatives.
   The update now writes the new release's launcher when it switches (not for a candidate, which is one project's;
   a Go back keeps the newer launcher, which runs older versions too). So that this is no change to the look either,
   the look counts the launcher as "a version's own" when its text is the `src/launch.mjs` of the version that runs,
-  of the release, or of the release the owner went back from; any other text is a change as before. This is by
-  pattern like the rest of the look: a hub on a candidate doesn't look at the release's folder, so a worker that
-  changed both the release's `src/launch.mjs` and the launcher the same way is not seen by that hub (the release's
-  own hubs see it in their version's files).
+  of the release, or of the release the owner went back from; any other text is a change as before. The running
+  version's is read from its folder, which the look covers. The other two are read as git has them in the clone at
+  the commit `versions.json` keeps for that version (a file the PC's key signs), never from that version's folder: no
+  hub looks at a folder it doesn't run from (the release's for a hub on a candidate or a pin, and after a Go back the
+  newer one's for every hub), so a worker that edited `src/launch.mjs` there and the launcher the same way would
+  have been taken as a version's own.

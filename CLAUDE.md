@@ -207,7 +207,8 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   files, its clone's origin, `~/.nextlevel/bin` and the owner's global git settings compared with the last look in the
   guard's folder (`tool-look.json`; lookAgain, toolLookWaits, toolChangeSeen in `hub.mjs`): a change holds dispatch until
   the owner's Seen on Home; an update's own doings are no change: `.git/info/refs` is left out, and the launcher counts
-  as a version's own when it is the `src/launch.mjs` of the running version, the release or the one gone back from
+  as a version's own when it is the `src/launch.mjs` of the running version, or the release's or the one gone back
+  from's as git has it at the commit `versions.json` keeps (`launcherHashes`)
   (the update writes the release's when it switches, `stepSwitch` in `src/updater.mjs`); `test/toollook.test.mjs` and the stub worker's `toolgit` task. `src/lib/sign.mjs` — signed
   requests (2B-1b1): the project's key in `~/.nextlevel/keys/` and its record (`signing.json`) beside the guard's, `sign`
   and `verify` (HMAC per purpose over a canonical form and the file's name); the hub's side is "signed requests" in

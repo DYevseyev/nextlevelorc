@@ -86,12 +86,26 @@ function infoFiles(dir) {
   return out;
 }
 const LAUNCHER = 'launch.mjs';
-function fileHash(f) {
+// The launchers ~/.nextlevel/bin may hold, as hashes: the running version's src/launch.mjs as it is on disk (its
+// folder is in the look: an edit there is said), and for each other version named (`commits`: the commit versions.json
+// keeps for the release and for the one the owner went back from) the file as git has it in the clone at that commit,
+// never the file in that version's folder: no hub looks at a folder it doesn't run from, so a worker that edited the
+// file there and the launcher the same way would not be seen. (`cat-file blob` runs no filter; replace refs are off.)
+export function launcherHashes({ git, version, clone = '', commits = [] }) {
+  const out = [];
   try {
-    return sha(fs.readFileSync(f));
+    out.push(sha(fs.readFileSync(path.join(version, 'src', LAUNCHER))));
   } catch {
-    return null;
+    // a version without a launcher
   }
+  if (clone) {
+    for (const c of commits) {
+      if (!/^[0-9a-f]{40}$/.test(String(c))) continue;
+      const r = git(['--no-replace-objects', 'cat-file', 'blob', `${c}:src/${LAUNCHER}`], clone);
+      if (r.ok && r.out) out.push(sha(r.out));
+    }
+  }
+  return [...new Set(out)];
 }
 
 const prefixed = (p, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${p}${k}`, v]));
@@ -99,8 +113,8 @@ const prefixed = (p, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => 
 // One look. `git(args, cwd)` -> { ok, out } runs git so that it runs nothing it looks at (the hub gives it
 // core.fsmonitor off, an empty hooks folder and no optional locks); `version`: the running version's folder; `clone`:
 // the tool's clone when it is another folder (an installed tool), else ''; `bin`: ~/.nextlevel/bin; `home`: the home a
-// global hooks folder's ~ means; `launchers`: the src/launch.mjs of the versions whose launcher ~/.nextlevel/bin may
-// hold (the one that runs, the release, the one the owner went back from). A part that can't be
+// global hooks folder's ~ means; `launchers`: the hashes of the launchers ~/.nextlevel/bin may hold (launcherHashes:
+// the running version's, the release's, the one the owner went back from). A part that can't be
 // read is { unread: why } and is compared as such (a part that becomes unreadable is a change too).
 export function takeLook({ git, version, clone = '', bin, home, launchers = [], at = new Date().toISOString() }) {
   const parts = {};
@@ -118,7 +132,7 @@ export function takeLook({ git, version, clone = '', bin, home, launchers = [], 
   }
   const files = folderFiles(bin);
   // (the launcher an update or the installer wrote is a version's own src/launch.mjs: the same look whichever it is)
-  if (files[LAUNCHER] && launchers.some((f) => fileHash(f) === files[LAUNCHER])) files[LAUNCHER] = 'a version\'s own';
+  if (files[LAUNCHER] && launchers.includes(files[LAUNCHER])) files[LAUNCHER] = 'a version\'s own';
   parts.bin = { key: sha(JSON.stringify(files)), items: Object.keys(files) };
   const entries = [];
   for (const scope of ['global', 'system']) {

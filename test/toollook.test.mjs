@@ -4,6 +4,7 @@
 // one phone message. Test content stays harmless (an alias that echoes, a text file).
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -11,7 +12,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { guardDir } from '../src/lib/guard.mjs';
 import { ownerNeeds } from '../src/lib/overview.mjs';
-import { LOOK, changeWords, diffLook, readLookRecord, takeLook } from '../src/lib/toollook.mjs';
+import { LOOK, changeWords, diffLook, launcherHashes, readLookRecord, takeLook } from '../src/lib/toollook.mjs';
 import { fileExists, makeProject } from './helpers.mjs';
 import { client, startUi, stopUi } from './ui-helpers.mjs';
 
@@ -105,14 +106,41 @@ test('a look: each part compared with the last one; a part whose folder is anoth
     fs.mkdirSync(newer, { recursive: true });
     fs.writeFileSync(path.join(newer, 'launch.mjs'), '// launcher two\n');
     files = [...files, 'src/launch.mjs'];
+    const hashOf = (f) => createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+    const one = hashOf(path.join(vdir, 'src', 'launch.mjs'));
+    const two = hashOf(path.join(newer, 'launch.mjs'));
     const lookL = (launchers) => takeLook({ git, version: vdir, bin, home: tmp, launchers });
     fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher one\n');
-    const l1 = lookL([path.join(vdir, 'src', 'launch.mjs')]);
+    const l1 = lookL([one]);
     fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher two\n');
-    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs'), path.join(newer, 'launch.mjs')])), [], "a version's own launcher");
-    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs')])).map((x) => x.part), ['bin'], 'not one of the versions named');
+    assert.deepEqual(diffLook(l1, lookL([one, two])), [], "a version's own launcher");
+    assert.deepEqual(diffLook(l1, lookL([one])).map((x) => x.part), ['bin'], 'not one of the versions named');
     fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher two\nconsole.log("guard-test");\n');
-    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs'), path.join(newer, 'launch.mjs')])).map((x) => x.part), ['bin']);
+    assert.deepEqual(diffLook(l1, lookL([one, two])).map((x) => x.part), ['bin']);
+    // Which launchers count (launcherHashes): the running version's file, and another version's as git has it at its
+    // commit. The file in a folder the hub doesn't run from is never read: edited there and in bin the same way, the
+    // launcher is a change
+    const store = path.join(tmp, 'store');
+    fs.mkdirSync(path.join(store, 'src'), { recursive: true });
+    const realGit = (args, cwd) => {
+      const r = spawnSync('git', args, { cwd, encoding: 'utf8' });
+      return { ok: r.status === 0, out: r.stdout || '' };
+    };
+    realGit(['init', '-q'], store);
+    fs.writeFileSync(path.join(store, 'src', 'launch.mjs'), '// launcher two\n');
+    realGit(['add', '.'], store);
+    realGit(['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'two'], store);
+    const commit = realGit(['rev-parse', 'HEAD'], store).out.trim();
+    assert.match(commit, /^[0-9a-f]{40}$/);
+    const own = () => launcherHashes({ git: realGit, version: vdir, clone: store, commits: [commit, 'HEAD', '../x'] });
+    assert.deepEqual(own(), [one, two]);
+    assert.deepEqual(launcherHashes({ git: realGit, version: vdir, clone: '', commits: [commit] }), [one], 'no clone: the version that runs');
+    const edited = '// launcher two\nconsole.log("guard-test");\n';
+    fs.writeFileSync(path.join(store, 'src', 'launch.mjs'), edited); // (the other version's folder, edited)
+    fs.writeFileSync(path.join(newer, 'launch.mjs'), edited);
+    fs.writeFileSync(path.join(bin, 'launch.mjs'), edited);
+    assert.deepEqual(own(), [one, two], 'the file as git has it, not as the folder has it');
+    assert.deepEqual(diffLook(l1, lookL(own())).map((x) => x.part), ['bin'], 'edited in the other folder and in bin alike: a change');
     // The clone's .git/info: `refs`, which git gc writes, is not looked at; `attributes` is
     const gclone = path.join(tmp, 'gclone');
     fs.mkdirSync(path.join(gclone, '.git', 'info'), { recursive: true });
