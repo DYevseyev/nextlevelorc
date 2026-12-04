@@ -1152,13 +1152,15 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   worker that writes a request by hand without knowing about the key, and the look after each attempt (above) and
   ancestry (2B-1a) stand beside it.
 - **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
-  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor
-  scan and tester requests. `channels.json` and `versions.json` are signed since 2B-1b10 (next point).
-- **A new key while the hub runs has a narrow window left.** `nextlevel doctor --fix state.key` writes the hub's
-  two records, the key and then the key's record, which a running hub goes by. A hub that writes its memory of the
-  stores between the fix's write of it and the key's record (two file renames) reads its own older one afterwards,
-  can't check it with the new key, and sets aside the stores it signed itself, with the card. Stop the hub before the
-  fix, or run the fix again. The hub starting that memory empty by itself on a key change closes it (the next step).
+  `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet. The asks for a tester's
+  run and for a scan are signed since 2B-1b12: one written by hand is set aside, and whether a run counts against the
+  orchestrator's hourly cap comes from who signed it and the folder it is in, never from the file's words (as strong
+  as the session's own telling, above). An ask the owner took back (`security stop` before it started) isn't recorded
+  as taken, so a copy of that file made
+  before the owner took the ask back, and put back afterwards, is run. `channels.json` and `versions.json` are signed since 2B-1b10 (next point).
+- **A new key while the hub runs can raise the PC files' card once.** `nextlevel doctor --fix state.key` takes the
+  hub's look at the PC's files away right before it writes the key's record. A hub that looks in that one rename finds
+  its record gone and says so on Home, with a hold until Seen. Nothing was changed: press Seen.
 - **The update's hold file isn't signed.** `update/hold.json` in the nextlevel folder says which projects wait while
   an update runs. One written by hand holds nothing unless it names the update in progress, and then it only holds
   more; deleting it lets new tasks start during the update's wait (the update still waits for what runs, and stops

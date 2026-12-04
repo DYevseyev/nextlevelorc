@@ -188,7 +188,7 @@ export function newSigningKey(root, { home, at = new Date().toISOString() } = {}
   const key = randomBytes(KEY_BYTES);
   // (the record of the requests acted on starts again empty: nothing signed with the old key is good any more. A running
   // hub signs its own record again with the new key when it sees the marker change)
-  // The key's record last: a running hub goes by it to see that the key changed, and then reads its memory of the
+  // The key's record last: a running hub goes by it to see that the key changed, and then starts its memory of the
   // stores again. Written before the memory was replaced, the hub found the old one, which the new key doesn't verify,
   // and set aside what it had signed itself.
   for (const [file, text] of [
@@ -201,6 +201,11 @@ export function newSigningKey(root, { home, at = new Date().toISOString() } = {}
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
     fs.writeFileSync(tmp, text, { flag: 'wx', mode: 0o600 });
+    // (the hub's look at the PC's files, pc-look.json, was signed with the old key: taken away, so a hub that starts
+    // afterwards makes a first look rather than say its own record was changed. Right before the key's record, so a
+    // running hub, which still has the old key until then, has the least time to miss it; it takes it away itself
+    // when it sees the new key. 2B-1b12)
+    if (file === markerFile(root, home)) fs.rmSync(path.join(guardDir(root, home), 'pc-look.json'), { force: true });
     fs.renameSync(tmp, file);
   }
   return { key };

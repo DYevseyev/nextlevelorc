@@ -1084,6 +1084,141 @@ test("a stop for the hub, a stop for the dashboard and a reopen (hub-stop.json, 
   }
 });
 
+test("the asks for a tester's run and for a scan (2B-1b12): one written by hand is set aside and nothing runs, in the team's folder and in the guard's; who asked comes from the signature, never the file's words; one taken is taken once; one copied into another folder fails", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const guard = guardDir(p.repo, home);
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const run = (id) => tryJson(p.state('evidence', id, 'run.json'));
+    const ask = (n, extra = {}) => ({ id: `acc-20261204-10000${n}-beef`, plan: 'docs/acceptance/one.yaml', env: 'staging', at: '2026-12-04T10:00:00.000Z', ...extra });
+    const plant = (file, obj) => {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(obj));
+    };
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the key', () => fs.existsSync(keyFile(p.repo, home)) && fs.existsSync(seenFile(p.repo, home)));
+    const key = projectSigningKey(p.repo, { home }).key;
+    const signedAsk = (dir, obj, by, purpose) => {
+      const file = path.join(dir, `${obj.id}.json`);
+      const rel = purpose === 'guard' ? `guard:${path.basename(dir)}/${obj.id}.json` : stateName(path.join('tester', 'requests', `${obj.id}.json`));
+      const body = sign({ ...obj, rid: `rid-${obj.id}` }, { key, ...(purpose === 'guard' ? { purpose: 'guard' } : {}), name: rel, by });
+      plant(file, body);
+      return { file, text: JSON.stringify(body) };
+    };
+    const team = p.state('tester', 'requests');
+    const owners = path.join(guard, 'tester-requests');
+    const scans = path.join(guard, 'security-requests');
+    // by hand: the team's folder, the owner's (with the hub's word "deploy"), and a deep scan
+    plant(path.join(team, `${ask(1).id}.json`), ask(1));
+    plant(path.join(owners, `${ask(2).id}.json`), ask(2, { by: 'deploy' }));
+    plant(path.join(scans, 'sec-20261204-100003-beef.json'), { id: 'sec-20261204-100003-beef', deep: true, at: '2026-12-04T10:00:00.000Z' });
+    await waitUntil('the three set aside', () => (hubLog().match(/not acted on, nextlevel can't trace it \(it has no signature/g) || []).length === 3);
+    assert.match(hubLog(), /acc-20261204-100001-beef\.json: not acted on, nextlevel can't trace it \(it has no signature[^\n]*: a request for a tester's run/);
+    assert.match(hubLog(), /sec-20261204-100003-beef\.json: not acted on, nextlevel can't trace it \(it has no signature[^\n]*: a request for a security scan/);
+    assert.equal(run(ask(1).id), null, 'no run');
+    assert.equal(run(ask(2).id), null, 'no run');
+    assert.doesNotMatch(hubLog(), /security scan sec-20261204-100003-beef: starting/);
+    assert.deepEqual([team, owners, scans].flatMap((d) => fs.readdirSync(d)), [], 'none left where the hub reads');
+    assert.equal(fs.readdirSync(p.state('untraced')).length, 3, 'each kept aside');
+    const card = readJsonFile(path.join(guard, 'untraced.json'));
+    assert.deepEqual(card.items.map((x) => x.kind).sort(), ['scan', 'tester-run', 'tester-run']);
+    // signed: who asked is who signed, in the folder it is in (the tester is off here: each is refused, with who asked)
+    const o = signedAsk(owners, ask(4, { by: 'deploy' }), 'owner', 'guard');
+    await waitUntil("the owner's own, whatever it says", () => run(ask(4).id)?.state === 'refused');
+    assert.equal(run(ask(4).id).by, 'owner', '"deploy" counts only in a request the hub signed');
+    signedAsk(owners, ask(5, { by: 'schedule' }), 'hub', 'guard');
+    await waitUntil("the hub's own", () => run(ask(5).id)?.state === 'refused');
+    assert.equal(run(ask(5).id).by, 'schedule');
+    signedAsk(owners, ask(6), 'orchestrator', 'guard');
+    await waitUntil("an agent's session's, in the owner's folder", () => run(ask(6).id)?.state === 'refused');
+    assert.equal(run(ask(6).id).by, 'orchestrator', 'held to the cap like the team\'s');
+    const t = signedAsk(team, ask(7), 'owner');
+    await waitUntil("the team's folder", () => run(ask(7).id)?.state === 'refused');
+    assert.equal(run(ask(7).id).by, 'orchestrator', 'the folder decides');
+    // taken once: the same request put back
+    fs.rmSync(p.state('evidence', ask(4).id), { recursive: true, force: true });
+    fs.writeFileSync(o.file, o.text);
+    await waitUntil('the copy set aside', () => /acc-20261204-100004-beef\.json: not acted on, nextlevel can't trace it \(it was acted on already/.test(hubLog()));
+    assert.equal(run(ask(4).id), null, 'not run again');
+    // the team's request copied into the owner's folder (where a run isn't held to the cap): another name, another purpose
+    fs.writeFileSync(path.join(owners, `${ask(7).id}.json`), t.text);
+    await waitUntil('the moved one set aside', () => /acc-20261204-100007-beef\.json: not acted on, nextlevel can't trace it \(its signature doesn't match/.test(hubLog()));
+    assert.equal(bg.exitCode, null, 'the hub runs');
+    // an older nextlevel ran here under the owner's note: what it asked for, unsigned, is dropped with a line, no card
+    await stopBg(p, bg);
+    const before = readJsonFile(path.join(guard, 'untraced.json')).items.length;
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0' }), { written: 1 });
+    plant(path.join(owners, `${ask(8).id}.json`), ask(8));
+    plant(path.join(scans, 'sec-20261204-100009-beef.json'), { id: 'sec-20261204-100009-beef', deep: false, at: '2026-12-04T10:00:00.000Z' });
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('both dropped', () => (hubLog().match(/dropped, a request the older nextlevel left unsigned/g) || []).length === 2);
+    assert.equal(readJsonFile(path.join(guard, 'untraced.json')).items.length, before, 'no card for them');
+    assert.equal(run(ask(8).id), null);
+    assert.deepEqual([owners, scans].flatMap((d) => fs.readdirSync(d)), []);
+  } finally {
+    await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("the owner's new key while the hub runs, with the hub's own older memory and record written after the fix's (the fix's last two renames): the hub starts its memory again by itself, nothing is set aside, and the next request runs (2B-1b12)", async () => {
+  const p = makeProject();
+  const other = tmpHome();
+  let hub;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    p.spec('SG-07-ok', fileExists('ok.mjs'));
+    p.spec('SG-08-ok', fileExists('ok.mjs'));
+    hub = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the key', () => fs.existsSync(keyFile(p.repo, home)));
+    assert.equal(p.hub(['dispatch', 'SG-07-ok']).code, 0);
+    await waitUntil('the first job done', () => p.status('SG-07-ok')?.state === 'done', 20000);
+    await waitUntil("the hub's memory to have rounds.json", () => tryJson(seenFile(p.repo, home))?.seqs?.[stateName('rounds.json')] > 0);
+    // the fix, made elsewhere, and only its key and its record brought here, the record last: seen.json and acted.json
+    // stay as the hub wrote them with the old key, as if its writes had landed after the fix's
+    const { key } = newSigningKey(p.repo, { home: other });
+    fs.copyFileSync(keyFile(p.repo, other), keyFile(p.repo, home));
+    fs.copyFileSync(markerFile(p.repo, other), markerFile(p.repo, home));
+    const hubLog = () => fs.readFileSync(p.state('logs', 'hub.log'), 'utf8');
+    await waitUntil('the hub to see the new key', () => /nextlevel's signing key changed/.test(hubLog()));
+    assert.equal(p.hub(['dispatch', 'SG-08-ok']).code, 0);
+    await waitUntil('the second job done', () => p.status('SG-08-ok')?.state === 'done', 20000);
+    assert.deepEqual(fs.existsSync(p.state('untraced')) ? fs.readdirSync(p.state('untraced')) : [], [], 'nothing is set aside');
+    assert.doesNotMatch(hubLog(), /seen\.json: not acted on/);
+    assert.ok(verify(readJsonFile(seenFile(p.repo, home)), { key, purpose: 'guard', name: 'guard:seen.json' }).ok, "the hub's memory is under the new key");
+    assert.ok(verify(readJsonFile(p.state('rounds.json')), { key, purpose: 'state', name: stateName('rounds.json') }).ok, 'and its stores are signed with it again');
+    // (its look at the PC's files, signed with the old key, went with it: a first look under the new key, no card)
+    const look = path.join(guardDir(p.repo, home), 'pc-look.json');
+    await waitUntil("the hub's look at the PC's files under the new key", () => verify(tryJson(look) || {}, { key, purpose: 'guard', name: 'guard:pc-look.json' }).ok);
+    assert.equal(readJsonFile(look).change ?? null, null, 'and it says nothing changed');
+    assert.equal(hub.exitCode, null, 'the hub runs');
+  } finally {
+    hub?.kill();
+    p.cleanup();
+    fs.rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test("the owner's new key takes the hub's look at the PC's files with it (pc-look.json was signed with the old one): the hub makes a first look, no card (2B-1b12)", () => {
+  const home = tmpHome();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'nl-sign-root-'));
+  try {
+    const { key } = projectSigningKey(root, { home, create: true });
+    const look = path.join(guardDir(root, home), 'pc-look.json');
+    fs.writeFileSync(look, JSON.stringify(sign({ base: {}, change: null }, { key, purpose: 'guard', name: 'guard:pc-look.json', by: 'hub' })));
+    newSigningKey(root, { home });
+    assert.equal(fs.existsSync(look), false);
+    assert.equal(readJsonFile(seenFile(root, home)).pc, undefined, "and the hub's memory doesn't say it had looked");
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a store as it is now: one that appears between the read and the look at the folder is read once more; none is none, and one that can't be read is said so", () => {
   const reads = (answers) => {
     let n = 0;

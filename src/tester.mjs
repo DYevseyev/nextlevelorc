@@ -24,6 +24,7 @@ import { OUTPUT_BUDGET, byteLength, head } from './lib/reports.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { PERSONA_FIELDS, originOf, recipeFields, signInFor, testerOn } from './lib/testerconfig.mjs';
+import { checkAsk, writeAsk } from './lib/asks.mjs';
 import { PLAYWRIGHT, browserState, installBrowser, loadPlaywright, playwrightDir } from './lib/browsertools.mjs';
 import { probeBrowser, startBrowser } from './lib/testerbrowser.mjs';
 import { cookieJar, reachOf, request, urlProblem } from './lib/testernet.mjs';
@@ -177,7 +178,11 @@ export function evidenceFile(stateDir, id, name) {
 export function ownerRun(ctx, plan, env) {
   const c = committedPlan(ctx, plan, env);
   if (c.problem) return { problem: c.problem };
-  return { id: writeRequest(ownerRequests(ctx.root), { plan: c.rel, env }), plan: c.rel, env, head: c.head };
+  try {
+    return { id: writeRequest(ownerRequests(ctx.root), { plan: c.rel, env }), plan: c.rel, env, head: c.head };
+  } catch (err) {
+    return { problem: err.message };
+  }
 }
 // The dashboard's persona form (part 4): the owner sets or forgets a persona's values in the dashboard's process (the
 // owner's, behind the page's key), with the same checks as `nextlevel tester persona set`. Nothing it was given is
@@ -326,8 +331,7 @@ export function committedPlan({ config, base, git }, relIn, env) {
 // the hub itself who started it). -> its id
 export function writeRequest(dir, { plan, env, ...extra }) {
   const id = newRunId();
-  fs.mkdirSync(dir, { recursive: true });
-  writeJson(path.join(dir, `${id}.json`), { id, plan, env, at: new Date().toISOString(), ...extra });
+  writeAsk(path.join(dir, `${id}.json`), { id, plan, env, at: new Date().toISOString(), ...extra }); // (signed: 2B-1b12)
   return id;
 }
 // The team's requests (the orchestrator's runs and its cards' runs): in the state folder
@@ -342,7 +346,13 @@ function askForRun(a, { root, stateDir, config, base, hubAlive, git }, by) {
     return 1;
   }
   const { rel, env, head } = c;
-  const id = writeRequest(by === 'owner' ? ownerRequests(root) : teamRequests(stateDir), { plan: rel, env });
+  let id = '';
+  try {
+    id = writeRequest(by === 'owner' ? ownerRequests(root) : teamRequests(stateDir), { plan: rel, env });
+  } catch (err) {
+    console.error(`Can't ask for the run: ${err.message}`);
+    return 1;
+  }
   console.log(`Asked for an acceptance run (${id}) of ${rel} on ${env}, at ${base}'s ${head.slice(0, 8)}. ${hubAlive() ? 'The hub starts it at its next look' : 'The hub starts it when it runs (START.cmd -> 4)'}; nextlevel tester wait ${id} shows how it ends.`);
   return 0;
 }
@@ -547,7 +557,11 @@ function readHidden(prompt, { echo = false } = {}) {
 }
 
 // ---------- the hub's side ----------
-// The requests, oldest first: [{ id, plan, env, by, at, file }] (a file that isn't one is removed)
+// The folders the requests are in (the owner's and the hub's own, the team's)
+export const requestDirs = (root, stateDir) => [ownerRequests(root), teamRequests(stateDir)];
+// The requests, oldest first: [{ id, plan, env, by, at, file, rid }]. Each is one nextlevel signed (2B-1b12: `checkAsk`,
+// the hub's check; one that isn't is set aside by the hub, never run and never deleted here). Who asked comes from the
+// folder and the signature, never from the file's own words.
 export function pendingRuns(root, stateDir) {
   const out = [];
   for (const [dir, by] of [[ownerRequests(root), 'owner'], [teamRequests(stateDir), 'orchestrator']]) {
@@ -560,15 +574,19 @@ export function pendingRuns(root, stateDir) {
     for (const n of names) {
       const file = path.join(dir, n);
       const r = readJson(file);
+      const v = checkAsk(file, r, 'tester-run');
+      if (!v.ok) continue;
       if (r && typeof r === 'object' && RUN_ID.test(String(r.id)) && `${r.id}.json` === n && typeof r.plan === 'string' && !planPathProblem(r.plan) && typeof r.env === 'string') {
-        // (who asked: the owner's folder holds the hub's own requests too, after a deploy, a task's merge or on a schedule; the team's,
-        // the orchestrator's and its cards'. A card's run is held to the orchestrator's hourly cap like its own.)
+        // (who asked: the owner's folder holds the hub's own requests too, after a deploy, a task's merge or on a
+        // schedule, and those words count only in a request the hub signed; one an agent's session signed there is held
+        // to the cap like the team's. The team's folder: the orchestrator's and its cards', whoever signed. A card's run
+        // is held to the orchestrator's hourly cap like its own.)
         const card = typeof r.card === 'string' && /^H\d{1,7}$/.test(r.card) ? r.card : '';
-        const who = by === 'owner' ? (['deploy', 'task', 'schedule'].includes(r.by) ? r.by : 'owner') : card ? 'card' : 'orchestrator';
+        const who = by === 'owner' ? (v.by === 'hub' && ['deploy', 'task', 'schedule'].includes(r.by) ? r.by : ['owner', 'dashboard', 'hub'].includes(v.by) ? 'owner' : 'orchestrator') : card ? 'card' : 'orchestrator';
         const task = typeof r.task === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(r.task) ? r.task : '';
         // (planChanged: the hub's own word that a task's merge changed the plan it is judged by)
         const planChanged = who === 'task' && task && r.planChanged === true;
-        out.push({ id: r.id, plan: r.plan, env: r.env, by: who, at: String(r.at || ''), file, ...(card ? { card } : {}), ...(task ? { task } : {}), ...(planChanged ? { planChanged } : {}) });
+        out.push({ id: r.id, plan: r.plan, env: r.env, by: who, at: String(r.at || ''), file, rid: v.rid, ...(card ? { card } : {}), ...(task ? { task } : {}), ...(planChanged ? { planChanged } : {}) });
       }
       else fs.rmSync(file, { force: true });
     }
