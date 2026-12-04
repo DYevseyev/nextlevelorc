@@ -3864,8 +3864,9 @@ function agyHoldTick(queued) {
     return;
   }
   if (trial.child) return;
-  setAgyHold(null);
+  // (said before the hold is taken off: who sees the hold gone finds the line that says why, in hub.log, already there)
   log('no task waits for Antigravity any more: its card goes (the next task on agy tries it again first)');
+  setAgyHold(null);
 }
 
 // The hold for Home: { text (one line: the version and agy's own reason), version, since, tasks, again } or null
