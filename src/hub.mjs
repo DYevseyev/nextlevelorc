@@ -89,7 +89,7 @@ import { outsideSlot, outsideWords, shorten } from './lib/slotwatch.mjs';
 import { LOCKED_ROLES, lockFileParts, lockPasses, needsLockTest, roleKey, roleRun } from './lib/rolespec.mjs';
 import { CONFIG_FILE, ENGINES, SECOND, SECOND_TAKES, describeProfile, effortFor, findProfile, loadConfig, modelFor, profilesInUse, roleProfile, securityProfile, workerArgsOf } from './lib/config.mjs';
 import { INSTALL_COMMAND, binDir } from './lib/install.mjs';
-import { channelOf, channelsFile, runningVersion, versionFor, versionsFile } from './lib/versions.mjs';
+import { channelOf, channelsFile, readVersions, runningVersion, versionFor, versionsFile } from './lib/versions.mjs';
 import { FORMAT, formatProblem, writeFormat } from './lib/format.mjs';
 import { engineVersion, openWindow as openWindowAt, resolveBin, runQuiet, runQuietAsync, spawnBin, spawnDirect, windowTitle } from './lib/proc.mjs';
 import { cachedFacts, checksView, factsComplete, repoFacts } from './lib/ghrepo.mjs';
@@ -128,7 +128,7 @@ import { advisorDir, memoryStore } from './lib/advisor.mjs';
 import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
-import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
+import { LOOK, changeWords, diffLook, launcherHashes, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
 import { PC_LOOK, PC_LOOK_NAME, judgePcLook, lookRecordShape, ownWords, pcLookNow } from './lib/pclook.mjs';
 import { pcAwayFile, pcKeyFile, pcMarkerFile } from './lib/pcfiles.mjs';
 import { setAskHooks } from './lib/asks.mjs';
@@ -3008,7 +3008,20 @@ function lookGit(args, cwd) {
   const r = spawnSync('git', ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${none}`, '--no-optional-locks', ...args], { cwd, env: readEnv(), encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '' };
 }
-const lookNow = () => takeLook({ git: lookGit, version: TOOL_ROOT, clone: toolClone(), bin: path.join(homeDir(), 'bin'), home: process.env.HOME || os.homedir() }); // (~ in core.hooksPath: git reads HOME, on Windows too)
+// The launcher in ~/.nextlevel/bin is the release's own (the installer and the update write it), or after a Go back the
+// newer one's it went back from: so an update's new launcher is no change. Each is read as git has it at the commit
+// versions.json keeps for that version (a file the PC's key signs), never from a folder this hub doesn't look at
+function ownLaunchers() {
+  const commits = [];
+  try {
+    const v = readVersions();
+    for (const n of [v.release, v.wentBackFrom]) if (n && v.installed[n]) commits.push(v.installed[n].commit);
+  } catch {
+    // no versions.json to read: the version that runs
+  }
+  return launcherHashes({ git: lookGit, version: TOOL_ROOT, clone: toolClone(), commits });
+}
+const lookNow = () => takeLook({ git: lookGit, version: TOOL_ROOT, clone: toolClone(), bin: path.join(homeDir(), 'bin'), home: process.env.HOME || os.homedir(), launchers: ownLaunchers() }); // (~ in core.hooksPath: git reads HOME, on Windows too)
 const runningTasks = (but) => allJobs().filter((j) => j.type === 'task' && j.id !== but && ['running', 'verifying'].includes(j.state)).map((j) => j.id);
 function lookAgain(when, tasks = []) {
   let rec;

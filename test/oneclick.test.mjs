@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { askHubStop, askUiStop, installedTool, isAlive, processesGone, waitUntil, withEnv, writeSignedStore } from './helpers.mjs';
@@ -138,7 +139,10 @@ test('the one click: never installs by itself; waits for a running worker; stops
 
     // A newer release, seen by the hub: nothing installs it by itself (only the owner's click)
     t.label('two');
+    t.gh.commit('A newer launcher', (work) => fs.appendFileSync(path.join(work, 'src', 'launch.mjs'), '\n// the newer launcher\n'));
     t.gh.release('v0.2.0', { notes: 'Fixes:\n- Safety: a test fix.' });
+    const olderLauncher = read(t.launcher);
+    assert.doesNotMatch(olderLauncher, /the newer launcher/);
     await seeRelease(t, 'v0.2.0');
     await new Promise((r) => setTimeout(r, 3000)); // (a few ticks of the hub)
     assert.equal(t.current(), null, 'no update starts without the click');
@@ -171,6 +175,9 @@ test('the one click: never installs by itself; waits for a running worker; stops
     assert.equal(again.version, 'v0.2.0');
     assert.deepEqual(again.argv, ['--tick-ms', '200']);
     assert.match(read(t.p.state('logs', 'hub.log')), /nextlevel is updating: this hub stops/);
+    // The launcher is the new release's own (only the installer wrote it before: the update left the older one)
+    assert.equal(read(t.launcher), read(path.join(t.base, 'versions', 'v0.2.0', 'src', 'launch.mjs')));
+    assert.match(read(t.launcher), /the newer launcher/);
     // Autopilot and FR-019's brake and fuse as they were: the update is no real event and no owner's action
     assert.equal(settings(), autopilot);
     assert.equal(rounds(), brake);
@@ -193,10 +200,29 @@ test('the one click: never installs by itself; waits for a running worker; stops
     t.p.gitIn(t.p.repo, 'commit', '-qam', 'our own rule');
     const own2 = spawnSync(process.execPath, ['--input-type=module', '-e', `import(${JSON.stringify(guardLib)}).then((m) => m.recordOwner(${JSON.stringify(t.p.repo)}, ['docs/agents/ORCHESTRATOR.md']))`], { env: t.p.env, encoding: 'utf8' });
     assert.equal(own2.status, 0, own2.stderr);
+    const wentBackAt = Date.now();
     const back = t.run(['update', '--to', 'v0.1.0'], { timeout: 300_000 });
     assert.equal(back.code, 0, back.out);
     assert.equal(t.versions().release, 'v0.1.0');
     assert.match(read(path.join(t.p.repo, 'docs', 'agents', 'ORCHESTRATOR.md')), /Our own orchestrator rule/);
+    // Going back keeps the newer launcher. And the hub that started again looked at nextlevel's own files: the update's
+    // own doings (a new launcher, git's tidying of the clone, which writes .git/info/refs) are no change to say
+    assert.match(read(t.launcher), /the newer launcher/);
+    await waitUntil('the hub runs again on the older version', () => t.hub()?.version === 'v0.1.0', 60_000);
+    const { guardDir } = await import('../src/lib/guard.mjs');
+    // (an installed tool keeps the guard's folder in the home the OS gives, a checkout in HOME: lib/ancestry.mjs)
+    const lookAt = () =>
+      Math.max(
+        ...[t.p.env.HOME, os.userInfo().homedir].map((home) => {
+          try {
+            return Date.parse(JSON.parse(read(path.join(guardDir(t.p.repo, home), 'tool-look.json'))).base.at);
+          } catch {
+            return 0;
+          }
+        }),
+      );
+    await waitUntil('it has looked', () => lookAt() >= wentBackAt, 60_000);
+    assert.doesNotMatch(read(t.p.state('logs', 'hub.log')), /nextlevel didn't change them/);
     assert.ok(t.current().status.notes.some((n) => /ORCHESTRATOR\.md changed after the update's commit/.test(n)), t.current().status.notes.join('\n'));
   } finally {
     await t.cleanup();

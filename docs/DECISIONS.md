@@ -2354,3 +2354,19 @@ One entry each: date, decision, why, alternatives.
   a key change the running hub starts its memory of the stores empty by itself, as the fix writes it, instead of
   reading the file: its own write of the older memory can land after the fix's, and it then set aside what it had
   signed itself (the fix writes the key's record last, which left that window of two renames).
+- **An update's own doings are no change to the look (found by running the update on a trial install before
+  v0.3.0).** Two things the one-click update does looked like tampering or didn't happen at all. (1) Its last step
+  runs `git gc` in the tool's clone, which writes `.git/info/refs` (for servers that only hand out files; git reads
+  nothing from it). The restarted hub had already looked, so its next look said the clone's git files changed and
+  held tasks for a Seen, after every update that brought a tag. The look leaves `info/refs` out; `exclude`,
+  `attributes` and `grafts`, which steer git, stay in. (2) Only the installer wrote `bin/launch.mjs`; an update never
+  did, so after an update from an older release the launcher's warning about the PC's files (2B-1b10) never showed.
+  The update now writes the new release's launcher when it switches (not for a candidate, which is one project's;
+  a Go back keeps the newer launcher, which runs older versions too). So that this is no change to the look either,
+  the look counts the launcher as "a version's own" when its text is the `src/launch.mjs` of the version that runs,
+  of the release, or of the release the owner went back from; any other text is a change as before. The running
+  version's is read from its folder, which the look covers. The other two are read as git has them in the clone at
+  the commit `versions.json` keeps for that version (a file the PC's key signs), never from that version's folder: no
+  hub looks at a folder it doesn't run from (the release's for a hub on a candidate or a pin, and after a Go back the
+  newer one's for every hub), so a worker that edited `src/launch.mjs` there and the launcher the same way would
+  have been taken as a version's own.

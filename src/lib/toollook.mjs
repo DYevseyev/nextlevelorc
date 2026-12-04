@@ -77,14 +77,46 @@ function folderFiles(dir) {
   return out;
 }
 
+// The clone's .git/info without `refs`: git writes that one itself for servers that only hand out files (`git gc`
+// does, at the end of every update that brought a tag), and reads nothing from it. `exclude`, `attributes` and
+// `grafts`, which steer git, stay in.
+function infoFiles(dir) {
+  const out = folderFiles(dir);
+  delete out.refs;
+  return out;
+}
+const LAUNCHER = 'launch.mjs';
+// The launchers ~/.nextlevel/bin may hold, as hashes: the running version's src/launch.mjs as it is on disk (its
+// folder is in the look: an edit there is said), and for each other version named (`commits`: the commit versions.json
+// keeps for the release and for the one the owner went back from) the file as git has it in the clone at that commit,
+// never the file in that version's folder: no hub looks at a folder it doesn't run from, so a worker that edited the
+// file there and the launcher the same way would not be seen. (`cat-file blob` runs no filter; replace refs are off.)
+export function launcherHashes({ git, version, clone = '', commits = [] }) {
+  const out = [];
+  try {
+    out.push(sha(fs.readFileSync(path.join(version, 'src', LAUNCHER))));
+  } catch {
+    // a version without a launcher
+  }
+  if (clone) {
+    for (const c of commits) {
+      if (!/^[0-9a-f]{40}$/.test(String(c))) continue;
+      const r = git(['--no-replace-objects', 'cat-file', 'blob', `${c}:src/${LAUNCHER}`], clone);
+      if (r.ok && r.out) out.push(sha(r.out));
+    }
+  }
+  return [...new Set(out)];
+}
+
 const prefixed = (p, o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [`${p}${k}`, v]));
 
 // One look. `git(args, cwd)` -> { ok, out } runs git so that it runs nothing it looks at (the hub gives it
 // core.fsmonitor off, an empty hooks folder and no optional locks); `version`: the running version's folder; `clone`:
 // the tool's clone when it is another folder (an installed tool), else ''; `bin`: ~/.nextlevel/bin; `home`: the home a
-// global hooks folder's ~ means. A part that can't be
+// global hooks folder's ~ means; `launchers`: the hashes of the launchers ~/.nextlevel/bin may hold (launcherHashes:
+// the running version's, the release's, the one the owner went back from). A part that can't be
 // read is { unread: why } and is compared as such (a part that becomes unreadable is a change too).
-export function takeLook({ git, version, clone = '', bin, home, at = new Date().toISOString() }) {
+export function takeLook({ git, version, clone = '', bin, home, launchers = [], at = new Date().toISOString() }) {
   const parts = {};
   parts.version = treePart(version, git);
   if (clone) {
@@ -95,10 +127,12 @@ export function takeLook({ git, version, clone = '', bin, home, at = new Date().
     // each version) and its hooks and attributes
     const l = git(['config', '--local', '--includes', '--null', '--list'], clone);
     const local = l.ok ? configEntries('local', l.out) : [];
-    const own = { ...prefixed('hook ', folderFiles(path.join(clone, '.git', 'hooks'))), ...prefixed('', folderFiles(path.join(clone, '.git', 'info'))) };
+    const own = { ...prefixed('hook ', folderFiles(path.join(clone, '.git', 'hooks'))), ...prefixed('', infoFiles(path.join(clone, '.git', 'info'))) };
     parts.clonegit = { root: clone, key: sha(JSON.stringify([local, own])), items: [...local.map(([, k, v]) => `${k} = ${v === null ? '(no value)' : String(v).slice(0, 200)}`), ...Object.entries(own).map(([n, h]) => `${n} (${String(h).slice(0, 12)})`)] };
   }
   const files = folderFiles(bin);
+  // (the launcher an update or the installer wrote is a version's own src/launch.mjs: the same look whichever it is)
+  if (files[LAUNCHER] && launchers.includes(files[LAUNCHER])) files[LAUNCHER] = 'a version\'s own';
   parts.bin = { key: sha(JSON.stringify(files)), items: Object.keys(files) };
   const entries = [];
   for (const scope of ['global', 'system']) {

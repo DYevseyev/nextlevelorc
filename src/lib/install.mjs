@@ -107,7 +107,12 @@ export function writeLauncher(toolRoot = TOOL_ROOT, file = launcherFile()) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.${Date.now()}.tmp`;
   fs.writeFileSync(tmp, text, { flag: 'wx' });
-  fs.renameSync(tmp, file);
+  try {
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    fs.rmSync(tmp, { force: true }); // (a file left beside the command would be a change to the hub's look)
+    throw err;
+  }
   return true;
 }
 
