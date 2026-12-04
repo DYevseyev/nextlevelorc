@@ -117,6 +117,14 @@ export function fakeContext(o = {}) {
         return o.browser?.install || '';
       },
     },
+    pc: {
+      look: () => o.pc?.look || { key: { key: true }, files: [{ name: 'versions.json', state: 'good', seq: 3 }, { name: 'channels.json', state: 'none' }] },
+      say: () => o.pc?.say || ['the release channel runs v0.3.0'],
+      repair: () => {
+        calls.push('pc repair');
+        return o.pc?.repair || { key: 'kept', signed: ['channels.json'] };
+      },
+    },
     signing: {
       look: () => o.signing?.look || { key: Buffer.alloc(32) },
       renew: () => {

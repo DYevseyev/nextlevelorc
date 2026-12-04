@@ -1524,6 +1524,33 @@ test('state.key: the key requests are signed with; a new one only in the owner\'
   assert.equal(noProject.status, 'skip');
 });
 
+test("pc.key: the files that say which nextlevel each project runs are signed with the PC's key; one written by hand fails, and only the owner's own window takes it as it is (2B-1b10)", async () => {
+  const ok = await check('pc.key');
+  assert.equal(ok.status, 'ok');
+  const none = await check('pc.key', { pc: { look: { key: { missing: true }, files: [] } } });
+  assert.deepEqual([none.status, none.detail], ['ok', 'made at the next update or channel change']);
+  const files = [{ name: 'versions.json', state: 'good', seq: 3 }, { name: 'channels.json', state: 'failed', why: 'it has no signature' }];
+  const bad = await check('pc.key', { pc: { look: { key: { key: true }, files } } });
+  assert.deepEqual([bad.status, bad.detail], ['fail', "channels.json (which nextlevel each project runs) wasn't written by nextlevel: it has no signature"]);
+  assert.deepEqual(bad.steps.map((s) => s.command), ['nextlevel doctor --fix pc.key']);
+  assert.equal(byId('pc.key').fixInWindow, true, "never the dashboard's button");
+  // an older nextlevel writes there, and the owner's note says so: no failure
+  const away = await check('pc.key', { pc: { look: { key: { key: true }, files: [{ name: 'versions.json', state: 'expected', why: 'it has no signature', to: 'v0.2.0' }] } } });
+  assert.equal(away.status, 'ok');
+  assert.match(away.detail, /an older nextlevel \(v0\.2\.0\) writes the files/);
+  const gone = await check('pc.key', { pc: { look: { key: { problem: "the PC's signing key is gone" }, files: [] } } });
+  assert.deepEqual([gone.status, gone.detail], ['fail', "the PC's signing key is gone"]);
+  // The fix shows what the files say, then signs them as they are
+  const ui = fakeUi();
+  const fx = await fixed('pc.key', { pc: { look: { key: { key: true }, files }, say: ['the release channel runs v0.3.0', '/proj: pinned to v0.2.0'] } }, ui);
+  assert.ok(fx.ctx.calls.includes('pc repair'));
+  assert.match(ui.said.join('\n'), /\/proj: pinned to v0\.2\.0[\s\S]*Signed as they are: channels\.json/);
+  const agent = await check('pc.key', { pc: { look: { key: { key: true }, files } }, agentSession: 'worker' });
+  assert.equal(byId('pc.key').canFix(agent, agent.ctx), false);
+  assert.throws(() => byId('pc.key').fix(agent.ctx, fakeUi()), /owner's/);
+  assert.ok(!agent.ctx.calls.includes('pc repair'));
+});
+
 test('guard.held: the changes to protected files that wait for the owner, and the protected paths in effect', async () => {
   // The held changes are kept in the owner's home, outside the project (lib/guard.mjs)
   const held = (items) => ({ [path.posix.join('/home/me', '.nextlevel', 'guard', projectKey('/proj'), 'held.json')]: JSON.stringify({ next: 3, items }) });

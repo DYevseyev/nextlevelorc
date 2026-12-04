@@ -2298,3 +2298,19 @@ One entry each: date, decision, why, alternatives.
   with the key, its number the next the hub's memory takes). Cost: a Go back from this version to the one before it
   now leaves the note, so the hub that comes back takes the stores as they are once more, though that version signed
   them. Alternative: a second number for requests, and a second note with its own life; not worth it for one step.
+- 2026-12-03 — **The PC's files are signed and reported first; the launcher refuses one release later** (FR-017 part
+  2B, 2B-1b10; design 3.2 has the launcher stop on a bad signature). The launcher lives outside every version, and the
+  one release so far writes `versions.json` and `channels.json` unsigned, as does every older pin and a Go back. A
+  launcher that refused would stop the `nextlevel` command for every project on the PC after a legitimate write. So
+  this step signs (a key for the PC, a number that rises), never builds on a file that fails, and only warns in the
+  launcher. "Expected to be unsigned" comes from a note the owner's side signed (`keys/pc-away.json`), never from the
+  file in doubt: on a PC in transition the older release is listed legitimately, so reading it from the file would
+  make every hand-written line expected. The note's number is kept as used in the key's record, so a copy put back
+  is no note. The refusal follows once the files have been signed in the field for a release.
+- 2026-12-03 — **The PC's key is recorded only after both files were signed as they are** (2B-1b10). A reader takes the
+  key as made only when its record (`keys/pc.json`) is there, and the record is written last, all under a lock on the
+  key's file: a second process waits and finds the record. So a key without a record is never "a key being made" and
+  never "no key yet": the record was deleted, or nextlevel was stopped mid-way, and only the owner's repair takes the
+  files as they are (review: with the first rule alone, deleting the record made the next write sign a hand-written
+  line). The record is signed with the key, so the used note's number in it can't be set back by hand.
+

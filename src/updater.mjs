@@ -47,6 +47,7 @@ import { checkReleases, fetchTool } from './lib/update.mjs';
 import { runsVersion } from './lib/runreg.mjs';
 import { STORES_SIGNED, markAway, projectSigningKey, sign, stateName, storesLevelOf } from './lib/sign.mjs';
 import { clockIso } from './lib/clock.mjs';
+import { markPcAway } from './lib/pcfiles.mjs';
 import { agentsHome } from './lib/ancestry.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { runningScan } from './lib/securityscan.mjs';
@@ -540,6 +541,13 @@ async function prepare(id, p) {
         log(id, `${projectName(root)}: couldn't note that ${p.to} doesn't sign the hub's stores (${err.message})`);
       }
     }
+  }
+  // (and it writes versions.json and channels.json unsigned: the PC's signed note of it, lib/pcfiles.mjs)
+  try {
+    const r = markPcAway(p.to, versionPath(p.to));
+    if (r.written) log(id, `noted that ${p.to} doesn't sign the PC's files (versions.json, channels.json)`);
+  } catch (err) {
+    log(id, `couldn't note that ${p.to} doesn't sign the PC's files (${err.message})`);
   }
   // The doctor as it is now, per project, to tell afterwards a row the update broke
   const before = {};

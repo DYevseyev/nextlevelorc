@@ -13,6 +13,7 @@
 // project key, the version names) is a protocol every version keeps (src/lib/versions.mjs has the same rules, and a test
 // holds the two together). It is replaced only by writing a new file and renaming it into place: Node reads a script
 // whole when it starts, so a launcher that runs is never changed under it.
+import { createHash, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -55,6 +56,64 @@ export function projectOf(argv, cwd = process.cwd()) {
   for (let dir = path.resolve(start); ; dir = path.dirname(dir)) {
     if (fs.existsSync(path.join(dir, '.git'))) return dir;
     if (path.dirname(dir) === dir) return null;
+  }
+}
+
+// ---------- the PC's files' signature (FR-017 part 2B, 2B-1b10) ----------
+// versions.json and channels.json are signed with the PC's key (src/lib/pcfiles.mjs and src/lib/sign.mjs have the same
+// rules, and a test holds the two together). In this step the launcher only warns: one line on stderr when a file
+// fails its check and the owner's note that an older nextlevel writes here doesn't stand. It never stops for it, and
+// any error in the check is no warning.
+const canonical = (v) => {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (v && typeof v === 'object') {
+    return `{${Object.keys(v)
+      .filter((k) => v[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${canonical(v[k])}`)
+      .join(',')}}`;
+  }
+  return JSON.stringify(v === undefined ? null : v);
+};
+export function verified(obj, key, name) {
+  const s = obj?.sig;
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !s || typeof s !== 'object' || s.v !== 1 || typeof s.mac !== 'string' || !/^[0-9a-f]{64}$/.test(s.mac)) return false;
+  const { sig, ...body } = obj;
+  const want = createHmac('sha256', Buffer.from(hkdfSync('sha256', key, Buffer.alloc(0), 'nextlevel home', 32)))
+    .update(canonical({ v: s.v, by: s.by, at: s.at, seq: s.seq ?? null, name, body }))
+    .digest();
+  const got = Buffer.from(s.mac, 'hex');
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+// -> '' or the line to say
+export function pcWarning(home) {
+  try {
+    const marker = readJson(path.join(home, 'keys', 'pc.json'));
+    const fix = `If you didn't change it, look at it, then run the installer again, in PowerShell:\n  ${INSTALL_COMMAND}`;
+    if (!marker || typeof marker.keyHash !== 'string') {
+      // (no key was ever made here: an install from before. A key with no record: the record was deleted)
+      return !marker && fs.existsSync(path.join(home, 'keys', 'pc.key')) ? `nextlevel: the record of this PC's signing key (${path.join(home, 'keys', 'pc.json')}) is gone, so the files that say which nextlevel each project runs can't be checked. ${fix}` : '';
+    }
+    let text = '';
+    try {
+      text = fs.readFileSync(path.join(home, 'keys', 'pc.key'), 'utf8').trim();
+    } catch {
+      // gone: said below
+    }
+    const key = /^[0-9a-f]{64}$/.test(text) ? Buffer.from(text, 'hex') : null;
+    if (!key || createHash('sha256').update(key).digest('hex').slice(0, 16) !== marker.keyHash) return `nextlevel: this PC's signing key (${path.join(home, 'keys', 'pc.key')}) is gone or was changed, so the files that say which nextlevel each project runs can't be checked. ${fix}`;
+    if (!verified(marker, key, 'home:keys/pc.json')) return `nextlevel: the record of this PC's signing key (${path.join(home, 'keys', 'pc.json')}) was changed outside nextlevel, so the files that say which nextlevel each project runs can't be checked. ${fix}`;
+    const failing = ['versions.json', 'channels.json'].filter((n) => {
+      const f = path.join(home, n);
+      return fs.existsSync(f) && !verified(readJson(f), key, `home:${n}`);
+    });
+    if (!failing.length) return '';
+    const note = readJson(path.join(home, 'keys', 'pc-away.json'));
+    const used = Number.isSafeInteger(marker.away) && marker.away >= 0 ? marker.away : 0;
+    if (verified(note, key, 'home:keys/pc-away.json') && Number.isSafeInteger(note.n) && note.n > used) return ''; // (an older nextlevel writes here, and the owner's note says so)
+    return `nextlevel: ${failing.map((n) => path.join(home, n)).join(' and ')} (which nextlevel each project runs) ${failing.length === 1 ? "wasn't" : "weren't"} written by nextlevel. ${fix}`;
+  } catch {
+    return '';
   }
 }
 
@@ -107,6 +166,11 @@ async function launch() {
     console.error(pick.error);
     process.exitCode = 1;
     return;
+  }
+  // (only where the owner would read it: not under a hub, whose children's output goes into logs and to agents)
+  if (!process.env.NEXTLEVEL_VERSION) {
+    const warn = pcWarning(home);
+    if (warn) console.error(warn);
   }
   process.env.NEXTLEVEL_LAUNCHED = '1';
   await import(pathToFileURL(path.join(pick.dir, 'bin', 'nextlevel.mjs')).href);

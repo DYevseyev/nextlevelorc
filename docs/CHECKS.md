@@ -650,6 +650,19 @@ not the one recorded: **error**, with the fix `nextlevel doctor --fix state.key`
 (never the dashboard's button, never in an agent's session): a new key, and a list of the requests that were waiting,
 which the hub then sets aside to be asked again.
 
+### pc.key
+The **PC's signing key** (FR-017 part 2B, 2B-1b10): `versions.json` and `channels.json` in the nextlevel folder say which
+nextlevel each project runs, so a line written there by hand (a project pinned to a release from before these checks)
+would turn them off for that project. Every writer signs both files with a key for the PC, `keys/pc.key` in the
+nextlevel folder, with its record beside it (`keys/pc.json`). The key is made at the first update or channel change by
+a version that signs, which takes the files as they are, once. Passes quietly when both files are signed, or before
+the key exists; passes with a line when an older nextlevel still writes them unsigned and your update or channel
+change left the signed note that says so (`keys/pc-away.json`). A file nextlevel didn't sign with no such note, or the
+key gone or changed: **error**. No nextlevel command builds on that file. The fix, `nextlevel doctor --fix pc.key` in
+your own PowerShell window (never the dashboard's button, never in an agent's session), shows what the files say and
+signs them as they are, with a new key if the old one is gone; the installer does the same. Change a line that isn't
+what you chose with `nextlevel channel` in that project's folder.
+
 ### bridge.test
 The bridge test's verdict for each engine workers run on: the workers' own, the second worker's and their fallback's
 (one verdict per engine, `.nextlevel/bridge-tests/<engine>.json`). Two workers try a real push to a throwaway remote, and the hub
