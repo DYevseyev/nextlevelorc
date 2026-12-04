@@ -98,6 +98,30 @@ test('a look: each part compared with the last one; a part whose folder is anoth
     assert.deepEqual(readLookRecord(f), { base: null, change: null });
     fs.writeFileSync(f, '{not json');
     assert.deepEqual(readLookRecord(f), { base: null, change: null });
+    // The launcher beside the command: another version's own src/launch.mjs in its place is no change (an update wrote
+    // it); any other text is
+    fs.writeFileSync(path.join(vdir, 'src', 'launch.mjs'), '// launcher one\n');
+    const newer = path.join(tmp, 'newer', 'src');
+    fs.mkdirSync(newer, { recursive: true });
+    fs.writeFileSync(path.join(newer, 'launch.mjs'), '// launcher two\n');
+    files = [...files, 'src/launch.mjs'];
+    const lookL = (launchers) => takeLook({ git, version: vdir, bin, home: tmp, launchers });
+    fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher one\n');
+    const l1 = lookL([path.join(vdir, 'src', 'launch.mjs')]);
+    fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher two\n');
+    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs'), path.join(newer, 'launch.mjs')])), [], "a version's own launcher");
+    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs')])).map((x) => x.part), ['bin'], 'not one of the versions named');
+    fs.writeFileSync(path.join(bin, 'launch.mjs'), '// launcher two\nconsole.log("guard-test");\n');
+    assert.deepEqual(diffLook(l1, lookL([path.join(vdir, 'src', 'launch.mjs'), path.join(newer, 'launch.mjs')])).map((x) => x.part), ['bin']);
+    // The clone's .git/info: `refs`, which git gc writes, is not looked at; `attributes` is
+    const gclone = path.join(tmp, 'gclone');
+    fs.mkdirSync(path.join(gclone, '.git', 'info'), { recursive: true });
+    fs.writeFileSync(path.join(gclone, '.git', 'info', 'exclude'), '# none\n');
+    const g1 = look(vdir, gclone);
+    fs.writeFileSync(path.join(gclone, '.git', 'info', 'refs'), '0000000000000000000000000000000000000000\trefs/tags/v0.1.0\n');
+    assert.deepEqual(diffLook(g1, look(vdir, gclone)), [], 'info/refs is git\'s own');
+    fs.writeFileSync(path.join(gclone, '.git', 'info', 'attributes'), '* filter=guard-test\n');
+    assert.deepEqual(diffLook(g1, look(vdir, gclone)).map((x) => x.part), ['clonegit']);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }

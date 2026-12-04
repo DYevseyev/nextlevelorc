@@ -53,6 +53,7 @@ import { agentSession, ownerOnly } from './lib/session.mjs';
 import { runningScan } from './lib/securityscan.mjs';
 import { runningRun } from './tester.mjs';
 import { OLD_TEMPLATES, templateHash } from './lib/templates.mjs';
+import { writeLauncher } from './lib/install.mjs';
 import { addVersion, candidateName, channelOf, maintenanceOff, projectKey, pruneVersions, readChannels, readVersions, runningVersion, setChannel, updateVersions, versionPath } from './lib/versions.mjs';
 import { notify } from './notify.mjs';
 
@@ -675,6 +676,15 @@ async function stepStop(id, p) {
 async function stepSwitch(id, p) {
   if (p.channel === 'candidate') setChannel(p.candidateRoot, { channel: 'candidate', ref: p.ref, version: p.to });
   else updateVersions((v) => ({ release: p.to, previous: v.release && v.release !== p.to ? v.release : v.previous, wentBackFrom: p.kind === 'back' ? p.from : null }));
+  // The launcher is the new release's own, as the installer leaves it (a Go back keeps the newer one, which runs older
+  // versions too; a candidate is one project's, and the launcher is every project's)
+  if (p.channel !== 'candidate' && p.kind !== 'back') {
+    try {
+      if (writeLauncher(versionPath(p.to))) log(id, `the launcher is ${p.to}'s now`);
+    } catch (err) {
+      return { text: `couldn't write the nextlevel command's launcher (${err.message}): Try again` };
+    }
+  }
   setStep(id, 'switch', 'running', `the ${p.channel === 'candidate' ? `candidate ${p.ref}` : 'release channel'} runs ${p.to}`);
   try {
     checkReleases({ fetch: false });

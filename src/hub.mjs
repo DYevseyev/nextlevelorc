@@ -89,7 +89,7 @@ import { outsideSlot, outsideWords, shorten } from './lib/slotwatch.mjs';
 import { LOCKED_ROLES, lockFileParts, lockPasses, needsLockTest, roleKey, roleRun } from './lib/rolespec.mjs';
 import { CONFIG_FILE, ENGINES, SECOND, SECOND_TAKES, describeProfile, effortFor, findProfile, loadConfig, modelFor, profilesInUse, roleProfile, securityProfile, workerArgsOf } from './lib/config.mjs';
 import { INSTALL_COMMAND, binDir } from './lib/install.mjs';
-import { channelOf, channelsFile, runningVersion, versionFor, versionsFile } from './lib/versions.mjs';
+import { channelOf, channelsFile, readVersions, runningVersion, versionFor, versionsDir, versionsFile } from './lib/versions.mjs';
 import { FORMAT, formatProblem, writeFormat } from './lib/format.mjs';
 import { engineVersion, openWindow as openWindowAt, resolveBin, runQuiet, runQuietAsync, spawnBin, spawnDirect, windowTitle } from './lib/proc.mjs';
 import { cachedFacts, checksView, factsComplete, repoFacts } from './lib/ghrepo.mjs';
@@ -3008,7 +3008,19 @@ function lookGit(args, cwd) {
   const r = spawnSync('git', ['-c', 'core.fsmonitor=false', '-c', `core.hooksPath=${none}`, '--no-optional-locks', ...args], { cwd, env: readEnv(), encoding: 'utf8', windowsHide: true, maxBuffer: 16 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '' };
 }
-const lookNow = () => takeLook({ git: lookGit, version: TOOL_ROOT, clone: toolClone(), bin: path.join(homeDir(), 'bin'), home: process.env.HOME || os.homedir() }); // (~ in core.hooksPath: git reads HOME, on Windows too)
+// The launcher in ~/.nextlevel/bin is the release's own (the installer and the update write it), or after a Go back the
+// newer one's it went back from: each a file of a version folder, so an update's new launcher is no change
+function ownLaunchers() {
+  const list = [TOOL_ROOT];
+  try {
+    const v = readVersions();
+    for (const n of [v.release, v.wentBackFrom]) if (n) list.push(path.join(versionsDir(), n));
+  } catch {
+    // no versions.json to read: the version that runs
+  }
+  return list.map((d) => path.join(d, 'src', 'launch.mjs'));
+}
+const lookNow = () => takeLook({ git: lookGit, version: TOOL_ROOT, clone: toolClone(), bin: path.join(homeDir(), 'bin'), home: process.env.HOME || os.homedir(), launchers: ownLaunchers() }); // (~ in core.hooksPath: git reads HOME, on Windows too)
 const runningTasks = (but) => allJobs().filter((j) => j.type === 'task' && j.id !== but && ['running', 'verifying'].includes(j.state)).map((j) => j.id);
 function lookAgain(when, tasks = []) {
   let rec;
