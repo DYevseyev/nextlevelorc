@@ -216,7 +216,8 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   `writeSignedStore` in `test/helpers.mjs` for a test that plants one), with their migration: `STORES_SIGNED` (what a
   version signs of them), `markAway` (the owner's signed note, `stores-away.json`, left by the updater's prepare and
   `nextlevel channel` before a project moves to a version that signs less) and the hub's `awayNote`, which then takes
-  the stores as they are once; and since 2B-1b3 the cards (`notes.json`, `handoff.json`: `signed` in `cardStore`,
+  the stores as they are once (only a hub that started after the note was signed, 2B-1b12; Stop waiting takes the
+  update's notes away); and since 2B-1b3 the cards (`notes.json`, `handoff.json`: `signed` in `cardStore`,
   `seenLook` for a process that isn't the hub, which never builds on a store written by hand), and since 2B-1b4
   `settings.json` (`getSettings` and `updateSettings` in `hub.mjs`, through `readStore` and `writeStore` under the file's
   own lock: `read` and `write` in `updateJsonFile`), and since 2B-1b6 each job's `status.json` (`jobStatus`, `setStatus`;

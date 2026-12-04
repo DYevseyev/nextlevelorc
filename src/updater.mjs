@@ -45,7 +45,7 @@ import { TOOL_ROOT } from './lib/project.mjs';
 import { judgeTags, newerReleases, readSeen } from './lib/releases.mjs';
 import { checkReleases, fetchTool } from './lib/update.mjs';
 import { runsVersion } from './lib/runreg.mjs';
-import { STORES_SIGNED, markAway, projectSigningKey, sign, stateName, storesLevelOf } from './lib/sign.mjs';
+import { STORES_SIGNED, awayFile, markAway, projectSigningKey, sign, stateName, storesLevelOf } from './lib/sign.mjs';
 import { clockIso } from './lib/clock.mjs';
 import { markPcAway } from './lib/pcfiles.mjs';
 import { agentsHome } from './lib/ancestry.mjs';
@@ -430,7 +430,34 @@ export function goBack(git, id) {
   const revert = Object.entries(readStatus(id)?.templates || {}).map(([root, t]) => ({ root, ...t })).filter((t) => t.commit && t.files?.length);
   return launchPlan({ target: { to: p.from, commit, channel: p.channel, ref: p.ref, from: p.to, back: true }, root: p.candidateRoot, by: 'go back', revert });
 }
+// The stores' notes this update's prepare left (project -> the note's number), kept beside its plan: an update that
+// ends before anything changed (Stop waiting) takes them away again, since no older version ran
+const notesFile = (id) => path.join(updateDir(id), 'away-notes.json');
+function noteWritten(id, root, n) {
+  try {
+    fs.writeFileSync(notesFile(id), JSON.stringify({ ...(readJson(notesFile(id)) || {}), [root]: n }));
+  } catch (err) {
+    log(id, `couldn't record the note for ${projectName(root)}: ${err.message}`);
+  }
+}
+function dropAwayNotes(id) {
+  const notes = readJson(notesFile(id));
+  for (const [root, n] of Object.entries(notes && typeof notes === 'object' ? notes : {})) {
+    try {
+      const file = awayFile(root, agentsHome({ toolRoot: TOOL_ROOT }));
+      if (readJson(file)?.n !== n) continue; // (taken already, or another one)
+      fs.rmSync(file, { force: true });
+      log(id, `${projectName(root)}: the note that ${readPlan(id)?.to || 'the other version'} doesn't sign the hub's stores is taken away (nothing was changed)`);
+    } catch (err) {
+      log(id, `${projectName(root)}: couldn't take the stores' note away (${err.message})`);
+    }
+  }
+  fs.rmSync(notesFile(id), { force: true });
+}
 function finishAs(id, phase, text) {
+  // (only while nothing switched: after the switch the older version may have run and written, and the hub that
+  // comes forward again needs the note; a Go back from there is an update the other way, which leaves none)
+  if (phase === 'cancelled' && readStatus(id)?.steps?.switch?.state !== 'done') dropAwayNotes(id);
   writeStatus(id, { phase, text, waitingFor: [] });
   dropHold(id);
   log(id, text);
@@ -536,6 +563,7 @@ async function prepare(id, p) {
     for (const root of p.projects) {
       try {
         const r = markAway(root, { home: agentsHome({ toolRoot: TOOL_ROOT }), to: p.to, level: toLevel });
+        if (r.written) noteWritten(id, root, r.written);
         log(id, `${projectName(root)}: ${r.written ? `noted that ${p.to} doesn't sign the hub's stores` : `no note for the stores (${r.skipped})`}`);
       } catch (err) {
         log(id, `${projectName(root)}: couldn't note that ${p.to} doesn't sign the hub's stores (${err.message})`);

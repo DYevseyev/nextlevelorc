@@ -4,11 +4,13 @@
 // where it lies), logged, its running tasks flagged, one Home card with Seen and one phone message. A request is acted on
 // once. Test content stays harmless (a push of a branch that isn't there, a message that says guard-test).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { guardDir } from '../src/lib/guard.mjs';
 import { ownerNeeds, taskAlerts } from '../src/lib/overview.mjs';
 import { STORES_SIGNED, awayFile, canonical, keyFile, markAway, markStores, markerFile, newSigningKey, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesLevelOf, storesStarted, verify, readNow } from '../src/lib/sign.mjs';
@@ -647,6 +649,102 @@ test("the migration: while an update is on its way to another version (a Go back
     assert.equal(bg.exitCode, null, 'the hub runs');
   } finally {
     await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("the migration: a hub that was running when the note was signed never takes it, with update/hold.json deleted too: a store written by hand then is set aside, not taken as it is; the hub that starts afterwards takes the note; Stop waiting takes the note away", async () => {
+  const p = makeProject();
+  let bg;
+  try {
+    p.setConfig((c) => ({ ...c, hub: { ...c.hub, autopilot: false } }));
+    const home = p.env.HOME;
+    const nl = p.env.NEXTLEVEL_HOME || path.join(home, '.nextlevel');
+    const file = p.state('closed.json');
+    const hubLog = () => (fs.existsSync(p.state('logs', 'hub.log')) ? fs.readFileSync(p.state('logs', 'hub.log'), 'utf8') : '');
+    const closure = (reason) => ({ at: '2026-11-01T10:00:00.000Z', by: 'owner', source: "the owner's command", reason, discarded: false, branch: '', jobState: '', milestone: '', title: '' });
+    fs.mkdirSync(p.state(), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: { 'X-1': closure('one') } }));
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('closed.json to be signed', () => tryJson(file)?.sig);
+    // a Go back that waits for running work: its prepare leaves the note and the hold while this hub runs
+    const id = 'u-test-away2';
+    fs.mkdirSync(path.join(nl, 'update', id), { recursive: true });
+    fs.writeFileSync(path.join(nl, 'update', 'current.json'), JSON.stringify({ protocol: 1, id }));
+    fs.writeFileSync(path.join(nl, 'update', id, 'plan.json'), JSON.stringify({ protocol: 1, id, kind: 'back', from: 'v0.3.0', to: 'v0.2.0', channel: 'release', projects: [p.repo] }));
+    fs.writeFileSync(path.join(nl, 'update', id, 'status.json'), JSON.stringify({ protocol: 1, id, phase: 'paused', steps: { prepare: { state: 'done' } }, paused: { step: 'wait', title: 'wait', text: 'test', output: '', canSkipBackup: false, changed: false }, at: new Date().toISOString() }));
+    fs.writeFileSync(path.join(nl, 'update', 'hold.json'), JSON.stringify({ protocol: 1, id, from: 'v0.3.0', to: 'v0.2.0', projects: [projectKey(p.repo)], phase: 'waiting', at: new Date().toISOString() }));
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0' }), { written: 1 });
+    fs.writeFileSync(path.join(nl, 'update', id, 'away-notes.json'), JSON.stringify({ [p.repo]: 1 }));
+    await hubRounds(p, 3);
+    // by hand: the hold deleted, and a closure written into the store
+    fs.rmSync(path.join(nl, 'update', 'hold.json'));
+    fs.writeFileSync(file, JSON.stringify({ version: 1, tasks: { 'X-1': closure('one'), 'X-9': closure('by hand') } }));
+    await waitUntil('the hand-written store to be set aside', () => /closed\.json: not acted on, nextlevel can't trace it/.test(hubLog()));
+    assert.ok(fs.existsSync(awayFile(p.repo, home)), 'the note is still there');
+    assert.doesNotMatch(hubLog(), /this project ran on nextlevel/);
+    assert.equal(tryJson(file)?.tasks?.['X-9'], undefined, "the hub's own copy is back");
+    // a command meanwhile keeps to the hub's numbers too
+    assert.equal(p.hub(['note', 'add', 'while the hub that saw nothing unsigned runs']).code, 0);
+    await hubRounds(p, 3);
+    assert.doesNotMatch(hubLog(), /notes\.json: not acted on/);
+    await stopBg(p, bg);
+    // the hub that starts after the note takes it (the update ended meanwhile)
+    fs.writeFileSync(path.join(nl, 'update', id, 'status.json'), JSON.stringify({ protocol: 1, id, phase: 'done', steps: {}, at: new Date().toISOString() }));
+    bg = p.hubInBackground(['run', '--tick-ms', '50']);
+    await waitUntil('the note to be taken', () => !fs.existsSync(awayFile(p.repo, home)) && /this project ran on nextlevel v0\.2\.0/.test(hubLog()));
+    await stopBg(p, bg);
+    bg = null;
+    // Stop waiting: an update that ends before anything changed takes its note away again
+    const id2 = 'u-test-away3';
+    fs.mkdirSync(path.join(nl, 'update', id2), { recursive: true });
+    fs.writeFileSync(path.join(nl, 'update', 'current.json'), JSON.stringify({ protocol: 1, id: id2 }));
+    fs.writeFileSync(path.join(nl, 'update', id2, 'plan.json'), JSON.stringify({ protocol: 1, id: id2, kind: 'back', from: 'v0.3.0', to: 'v0.2.0', channel: 'release', projects: [p.repo] }));
+    fs.writeFileSync(path.join(nl, 'update', id2, 'status.json'), JSON.stringify({ protocol: 1, id: id2, phase: 'paused', steps: { prepare: { state: 'done' } }, paused: { step: 'wait', title: 'wait', text: 'test', output: '', canSkipBackup: false, changed: false }, at: new Date().toISOString() }));
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0' }), { written: 2 });
+    fs.writeFileSync(path.join(nl, 'update', id2, 'away-notes.json'), JSON.stringify({ [p.repo]: 2 }));
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { stopWaiting } from ${JSON.stringify(pathToFileURL(path.resolve('src/updater.mjs')).href)}; console.log(JSON.stringify(stopWaiting(${JSON.stringify(id2)})));`], { env: p.env, encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(r.stdout.trim().split('\n').pop()), { ok: true }, r.stderr);
+    assert.ok(!fs.existsSync(awayFile(p.repo, home)), 'the note went with the update');
+    assert.ok(!fs.existsSync(path.join(nl, 'update', id2, 'away-notes.json')));
+  } finally {
+    if (bg) await stopBg(p, bg);
+    p.cleanup();
+  }
+});
+
+test("the migration: a Go back from an update that had switched to an older version keeps the stores' note (the older version may have written); one that hadn't switched takes it away (review)", () => {
+  const p = makeProject();
+  try {
+    const home = p.env.HOME;
+    const nl = p.env.NEXTLEVEL_HOME || path.join(home, '.nextlevel');
+    const goBackOf = (id) => {
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', `import { goBack } from ${JSON.stringify(pathToFileURL(path.resolve('src/updater.mjs')).href)}; console.log(JSON.stringify(goBack(null, ${JSON.stringify(id)})));`], { env: p.env, encoding: 'utf8' });
+      return JSON.parse(r.stdout.trim().split('\n').pop() || 'null') || r.stderr;
+    };
+    const paused = (id, steps, n) => {
+      fs.mkdirSync(path.join(nl, 'update', id), { recursive: true });
+      fs.writeFileSync(path.join(nl, 'update', id, 'plan.json'), JSON.stringify({ protocol: 1, id, kind: 'back', from: 'v0.3.0', to: 'v0.2.0', channel: 'release', projects: [p.repo] }));
+      fs.writeFileSync(path.join(nl, 'update', id, 'status.json'), JSON.stringify({ protocol: 1, id, phase: 'paused', steps, paused: { step: 'restart', title: 'restart', text: 'test', output: '', canSkipBackup: false, changed: true }, at: new Date().toISOString() }));
+      if (n) fs.writeFileSync(path.join(nl, 'update', id, 'away-notes.json'), JSON.stringify({ [p.repo]: n }));
+    };
+    const done = { state: 'done' };
+    // another update holds the PC's one place, so the Go back's update the other way doesn't start here
+    paused('u-test-busy1', { prepare: done });
+    fs.writeFileSync(path.join(nl, 'update', 'current.json'), JSON.stringify({ protocol: 1, id: 'u-test-busy1' }));
+    fs.writeFileSync(path.join(nl, 'versions.json'), JSON.stringify({ protocol: 1, release: 'v0.2.0', previous: 'v0.3.0', installed: { 'v0.3.0': { commit: 'a'.repeat(40) }, 'v0.2.0': { commit: 'b'.repeat(40) } } }));
+    // switched: the older version's hubs may have run
+    assert.ok(projectSigningKey(p.repo, { home, create: true }).key);
+    assert.deepEqual(markAway(p.repo, { home, to: 'v0.2.0' }), { written: 1 });
+    paused('u-test-back1', { prepare: done, wait: done, backup: done, stop: done, switch: done }, 1);
+    assert.match(String(goBackOf('u-test-back1').problem), /an update is in progress already/);
+    assert.equal(tryJson(path.join(nl, 'update', 'u-test-back1', 'status.json'))?.phase, 'cancelled');
+    assert.equal(tryJson(awayFile(p.repo, home))?.n, 1, 'the note stays for the hub that comes forward');
+    // not switched: nothing older ran
+    paused('u-test-back2', { prepare: done, wait: done, backup: done, stop: done }, 1);
+    assert.deepEqual(goBackOf('u-test-back2'), { ok: true });
+    assert.ok(!fs.existsSync(awayFile(p.repo, home)), 'the note went with the update');
+  } finally {
     p.cleanup();
   }
 });
