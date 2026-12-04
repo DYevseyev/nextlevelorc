@@ -1154,6 +1154,14 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
 - **Only requests, five stores and each job's `status.json`, `job.json` and `run.json` are signed.** `rounds.json`, `closed.json` (2B-1b2), the cards, `notes.json` and
   `handoff.json` (2B-1b3), `settings.json` (2B-1b4) `jobs/<id>/status.json` (2B-1b6) `jobs/<id>/job.json` (2B-1b7) and `jobs/<id>/run.json` (2B-1b8) are (below); the other stores the hub reads aren't yet, nor
   scan and tester requests. `channels.json` and `versions.json` are signed since 2B-1b10 (next point).
+- **The update's hold file isn't signed.** `update/hold.json` in the nextlevel folder says which projects wait while
+  an update runs. One written by hand holds nothing unless it names the update in progress, and then it only holds
+  more; deleting it lets new tasks start during the update's wait (the update still waits for what runs, and stops
+  each hub with a signed request). Since 2B-1b12 the hub that runs during a Go back's wait never takes the note that an older nextlevel ran here,
+  whatever the file says. Three things still rest on it: a hub restarted during that wait, with the file deleted,
+  takes the note; a hold written by hand that names the update in progress but another version makes the hub's rule
+  read differently; and a command reads the running hub's start time from `hub.json`, which isn't signed either
+  (commands only: the hub goes by its own start).
 - **Which nextlevel a project runs is signed, and only reported.** `versions.json` and `channels.json` carry a
   signature made with a key for the PC (`keys/pc.key` in the nextlevel folder) since 2B-1b10. A line written there by
   hand (a project pinned to a release from before these checks, which would turn them all off for it) makes the file

@@ -2327,4 +2327,15 @@ One entry each: date, decision, why, alternatives.
   write over an older nextlevel's unsigned file (under the note) counts in the record like a repair, since its number
   starts at 1 again. A hold stays while this project still runs something else than the memory says, even once a
   later write signed the file (review). A new PC key is said once, until Seen. A named version whose folder is gone no longer keeps the note standing.
-
+- 2026-12-04 — **`update/hold.json` stays unsigned; taking the stores' note doesn't rest on it** (FR-017 part 2B,
+  2B-1b12). A hold counts only for the update in progress, forging one only holds more, and signing it would need the
+  PC's key in the updater on both sides of a Go back. But the hub also used it to tell "an update is on its way to
+  another version, leave the stores' note alone": with the file deleted during a Go back's wait, the running hub took
+  the note, forgot its numbers and signed every store as it found it (review). So the note is taken only by a hub that
+  started after the note's signed time: the hub that ran when the owner's update or channel change left it has seen
+  nothing unsigned, whatever the hold says. The hold test stays as a second condition (a hub restarted during the
+  wait). Stop waiting removes the notes the update's prepare left, since no older version ran (only while the switch hasn't
+  happened: after it, the older version's hubs may have written). Both times are the real clock's: a note signed in
+  the hub's own millisecond, or a clock set back, leaves the note for the next start, which is the safe side. A note
+  from `nextlevel channel` likewise stands until the hub next starts, which is when the other version runs. Alternative: the hub
+  deriving the hold from the update's plan and status; a change to the update's protocol, not needed for this.

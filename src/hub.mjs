@@ -2585,6 +2585,7 @@ const bodyOf = (obj) => {
 let seenMem = null; // Map store name -> the highest seq the hub took
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
+let HUB_BORN = 0; // when this hub's loop started (ms, the real clock: a note's signed time is the real clock's too)
 let seenAway = 0; // how many of the owner's notes "an older version ran here" the hub has taken (stores-away.json)
 let seenPc = false; // the hub has made its first look at the PC's files (pc-look.json): from then on a missing one was deleted
 let seenJobs = 0; // the jobs that were there when the hub first signed job records are taken: a new one must be signed
@@ -2660,8 +2661,11 @@ function seenLook() {
   if (note && verify(note, { key: k.key, purpose: 'guard', name: 'guard:stores-away.json' }).ok && Number.isSafeInteger(note.level) && note.level >= 0 && note.level < STORES_SIGNED && note.n === lookMemo.away + 1) {
     // (as the hub's awayNote: while an update is still on its way to another version the note waits, and a command keeps
     // to the hub's numbers, or the running hub would set aside what it wrote)
+    // (nor while the hub that runs started before the note was signed: it won't take it either, awayNote)
     const hold = updateHoldFor(ROOT);
-    if (!(hold && hold.to !== runningVersion(TOOL_ROOT))) return { map: new Map(), strict: false, jobs: 0 };
+    const hub = hubAlive() ? readJson(HUBFILE) : null;
+    const before = !!hub && !(Date.parse(hub.startedAt) > Date.parse(note.sig.at));
+    if (!(hold && hold.to !== runningVersion(TOOL_ROOT)) && !before) return { map: new Map(), strict: false, jobs: 0 };
   }
   return { map: lookMemo.map, strict: false, jobs: lookMemo.jobs };
 }
@@ -2688,6 +2692,11 @@ function awayNote() {
     untraced({ file: f, kind: 'seen', why: v.ok ? `it is a copy of an older one: its number ${note.n} isn't ${seenAway + 1}, the next the hub takes` : v.why, what: "a note that an older nextlevel ran here (stores-away.json): the hub's stores aren't taken as they are for it" });
     return;
   }
+  // (and only a hub that started after the note was signed: the note is for the hub that runs once the older version
+  // ran here. The hub that was running when the owner's update or channel change left it has seen nothing unsigned,
+  // so it never takes it, whatever update/hold.json says by then: that file isn't signed, and deleting it during a Go
+  // back's wait would otherwise make this hub take every store as it is. 2B-1b12)
+  if (!(HUB_BORN > Date.parse(note.sig.at))) return;
   seenAway = note.n;
   seenJobs = 0; // (the older version wrote job records too: those there now are taken once more, jobsTick)
   seenMem.clear();
@@ -8001,6 +8010,7 @@ async function cmdRun(argv) {
     log(`WARNING: ${err.message}`);
   }
   const startedAt = now();
+  HUB_BORN = Date.now();
   // The hub's own token (FR-017 part 2B): what it starts runs while the process listing fails and a worker runs; its hash
   // in the record while this hub runs, the token in its environment only (lib/ancestry.mjs)
   try {

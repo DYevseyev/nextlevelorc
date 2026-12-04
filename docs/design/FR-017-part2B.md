@@ -272,8 +272,13 @@ the stores signed so far.
   an old one put back) is set aside as untraced and takes nothing. While an update is on its way to another version the
   note waits, so the hub that still runs before a Go back's switch doesn't use it up.
 - This is the update "signing the stores as the owner's": the note comes from the owner's process, after the click, and
-  what the older version wrote in between was acted on by that version anyway. An update the owner stopped before it
-  changed anything leaves the note for the running hub: one more take of stores it signed itself.
+  what the older version wrote in between was acted on by that version anyway.
+- Since 2B-1b12 a hub takes the note only if it started after the note was signed (the real clock on both sides):
+  the hub that was running when the note was left has seen nothing unsigned. `update/hold.json` isn't signed, and the
+  rule above rested on it alone: deleting it during a Go back's wait made the running hub take every store as it is.
+  A command keeps to the running hub's numbers the same way (`seenLook`). An update the owner stopped before it
+  changed anything takes its notes away again (`away-notes.json` beside its plan, `dropAwayNotes` in
+  `src/updater.mjs`).
 - Not covered: a version change made by a version from before this step (its `channel` command leaves no note), and the
   first update, which needs none (no numbers yet). Pending requests are never signed by an update: the card lists them.
 As built (2B-1b3, the cards): `notes.json` and `handoff.json`, the first stores several processes write (the hub, the
