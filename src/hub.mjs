@@ -89,7 +89,7 @@ import { outsideSlot, outsideWords, shorten } from './lib/slotwatch.mjs';
 import { LOCKED_ROLES, lockFileParts, lockPasses, needsLockTest, roleKey, roleRun } from './lib/rolespec.mjs';
 import { CONFIG_FILE, ENGINES, SECOND, SECOND_TAKES, describeProfile, effortFor, findProfile, loadConfig, modelFor, profilesInUse, roleProfile, securityProfile, workerArgsOf } from './lib/config.mjs';
 import { INSTALL_COMMAND, binDir } from './lib/install.mjs';
-import { channelOf, runningVersion, versionFor } from './lib/versions.mjs';
+import { channelOf, channelsFile, runningVersion, versionFor, versionsFile } from './lib/versions.mjs';
 import { FORMAT, formatProblem, writeFormat } from './lib/format.mjs';
 import { engineVersion, openWindow as openWindowAt, resolveBin, runQuiet, runQuietAsync, spawnBin, spawnDirect, windowTitle } from './lib/proc.mjs';
 import { cachedFacts, checksView, factsComplete, repoFacts } from './lib/ghrepo.mjs';
@@ -129,6 +129,8 @@ import { chatStore } from './lib/chats.mjs';
 import { readOnly } from './lib/readonly.mjs';
 import { addAgent, addSession, agentsHome, installedTool, pruneSessions, readRecord, refusalsFor, removeAgents, removeSession } from './lib/ancestry.mjs';
 import { LOOK, changeWords, diffLook, readLookRecord, takeLook, writeLookRecord } from './lib/toollook.mjs';
+import { PC_LOOK, PC_LOOK_NAME, judgePcLook, lookRecordShape, ownWords, pcLookNow } from './lib/pclook.mjs';
+import { pcAwayFile, pcKeyFile, pcMarkerFile } from './lib/pcfiles.mjs';
 import { STORES_SIGNED, awayFile, awayStanding, markStores, markerFile, projectSigningKey, seenFile, sign, stateName, storeCopyFile, storesStarted, verify, readNow } from './lib/sign.mjs';
 import { agentSession, ownerOnly } from './lib/session.mjs';
 import { cmdHandoff, cmdNote } from './notes.mjs';
@@ -1445,6 +1447,7 @@ function statusData(jobs = allJobs(), st = runState()) {
     blockAlert: blockAlertView(), // a round on Antigravity that ran commands clearing the push block (lib/blockwatch.mjs)
     slotEscape: slotEscapeView(), // a worker that did something outside its slot (lib/slotwatch.mjs)
     toolChange: toolChangeView(), // nextlevel's own code or the owner's git settings changed (the look after each attempt)
+    pcChange: pcChangeView(), // the files that say which nextlevel each project runs, changed outside nextlevel
     untraced: untracedView(), // requests nextlevel didn't write, set aside (FR-017 part 2B, 2B-1b), or a signing key it can't have
     workers: workersView(), // which workers there are, on which engine and model, and what each takes
   };
@@ -2583,6 +2586,7 @@ let seenMem = null; // Map store name -> the highest seq the hub took
 let seenStrict = false; // seen.json couldn't be trusted: nothing is taken as it is, only what is signed
 const adoptedSaid = new Set();
 let seenAway = 0; // how many of the owner's notes "an older version ran here" the hub has taken (stores-away.json)
+let seenPc = false; // the hub has made its first look at the PC's files (pc-look.json): from then on a missing one was deleted
 let seenJobs = 0; // the jobs that were there when the hub first signed job records are taken: a new one must be signed
 let jobsAdopted = 0;
 let seenBatch = false;
@@ -2596,6 +2600,7 @@ function seenSeqs() {
   seenStrict = false;
   seenAway = 0;
   seenJobs = 0;
+  seenPc = false;
   const k = signingKey();
   const f = seenFile(ROOT, AGENTS_HOME);
   let rec = null;
@@ -2615,6 +2620,7 @@ function seenSeqs() {
   for (const [name, n] of Object.entries(rec.seqs && typeof rec.seqs === 'object' ? rec.seqs : {})) if (Number.isSafeInteger(n) && n >= 0) seenMem.set(name, n);
   if (Number.isSafeInteger(rec.away) && rec.away > 0) seenAway = rec.away;
   seenJobs = jobsLevel(rec.jobs);
+  seenPc = rec.pc === true;
   awayNote();
   return seenMem || seenSeqs(); // (awayNote's look at the key may have dropped the memory: read again)
 }
@@ -2659,7 +2665,7 @@ function seenLook() {
   }
   return { map: lookMemo.map, strict: false, jobs: lookMemo.jobs };
 }
-const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}), ...(seenJobs ? { jobs: seenJobs === 1 ? true : seenJobs } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
+const seenRecord = (k) => sign({ seqs: Object.fromEntries(seenMem), ...(seenAway ? { away: seenAway } : {}), ...(seenJobs ? { jobs: seenJobs === 1 ? true : seenJobs } : {}), ...(seenPc ? { pc: true } : {}) }, { key: k.key, purpose: 'guard', name: 'guard:seen.json', by: 'hub', at: clockIso() });
 // The migration (the design's "Going forward again"): before the owner's update or channel change moved this project to
 // a version that doesn't sign the stores, it left a signed note in the guard's folder (markAway in lib/sign.mjs). That
 // version wrote the stores without a good signature, so the hub that finds the note forgets its numbers and takes each
@@ -3028,6 +3034,127 @@ function toolChangeSeen(say = (m) => console.log(m)) {
   // (what is there now is the base the next look compares with)
   writeLookRecord(lookFile(), { base: lookNow(), change: null });
   say('Marked as seen: tasks start again.');
+}
+
+// ---------- the hub's look at the PC's files (FR-017 part 2B, 2B-1b10; lib/pclook.mjs) ----------
+// versions.json and channels.json say which nextlevel this project runs. At each tick the hub compares them with what it
+// last saw (pc-look.json in the guard's folder, signed with the project's key): a file nextlevel didn't sign that moves
+// this project to another channel or version is a Home card and holds dispatch here until the owner's Seen; one that
+// fails otherwise is a card without a hold, or a line in hub.log while the owner's note says an older nextlevel may
+// write the files. Nothing is put back. The record has two writers under its lock: the hub, and the owner's Seen.
+const pcLookFile = () => path.join(guardDir(ROOT, AGENTS_HOME), PC_LOOK);
+const PC_WAIT = 'the file that says which nextlevel this project runs was changed outside nextlevel: no task starts until you press Seen on Home';
+// -> { rec } | { none } | { bad }
+function readPcLook(k = signingKey()) {
+  let raw;
+  try {
+    raw = JSON.parse(fs.readFileSync(pcLookFile(), 'utf8'));
+  } catch (err) {
+    return err.code === 'ENOENT' ? { none: true } : { bad: true };
+  }
+  const rec = k.key && verify(raw, { key: k.key, purpose: 'guard', name: PC_LOOK_NAME }).ok ? lookRecordShape(raw) : null;
+  return rec ? { rec } : { bad: true };
+}
+const writePcLook = (k, rec) => writeJson(pcLookFile(), sign(rec, { key: k.key, purpose: 'guard', name: PC_LOOK_NAME, by: signerNow(), at: clockIso() }));
+const statStamp = (f) => {
+  try {
+    const st = fs.statSync(f);
+    return `${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.ino}`; // (ctime too: a file's mtime can be set back by hand)
+  } catch {
+    return '-';
+  }
+};
+const pcStamp = () => [versionsFile(), channelsFile(), pcKeyFile(), pcMarkerFile(), pcAwayFile(), pcLookFile()].map(statStamp).join('|');
+let pcStampSeen = '';
+const pcSaid = new Set(); // what hub.log was told while the owner's note stands, once per content
+function pcTick() {
+  if (SIGNER !== 'hub') return;
+  const k = signingKey();
+  if (!k.key) return;
+  if (pcStamp() === pcStampSeen) return;
+  seenSeqs();
+  if (!seenMem) return; // (the key changed under the look: the next tick)
+  let told = null;
+  try {
+    withFileLock(pcLookFile(), () => {
+      const now = pcLookNow(ROOT, { at: clockIso() });
+      const had = readPcLook(k);
+      // The hub's own memory gone or changed, though it had one: what the files say now can't be compared with anything
+      if (!had.rec && (had.bad || seenPc || seenStrict)) {
+        const words = [`the hub's memory of which nextlevel this project runs (${PC_LOOK}) ${had.bad ? 'was changed outside nextlevel' : 'is gone'}`, `this project now follows ${now.channel || 'nothing'} (nextlevel ${now.version || 'none'})`];
+        writePcLook(k, { base: now, change: { at: now.at, hold: true, sticky: true, words } });
+        told = { hold: true, words, hash: `memory:${now.files['channels.json'].hash}:${now.files['versions.json'].hash}` };
+        return;
+      }
+      const base = had.rec?.base || null;
+      const pending = had.rec?.change || null;
+      const j = judgePcLook(base, now);
+      if (!j.bad.length) {
+        // (signed, and not older than what the hub saw: the owner's update or channel change. The new baseline; a card
+        // goes by itself once the files are good and this project runs what it ran)
+        if (pending?.sticky) return; // (the hub's memory was gone: only the owner's Seen takes that card away)
+        // (nor one that holds while this project still runs something else than the base says: a file nextlevel didn't
+        // sign that an owner's later write signed, under the note, is still the change the card is about)
+        if (pending?.hold && j.own) return;
+        if (j.own) log(`which nextlevel this project runs changed, signed by nextlevel: ${ownWords(base, now)}`);
+        if (!base || pending || JSON.stringify({ ...base, at: '' }) !== JSON.stringify({ ...now, at: '' })) writePcLook(k, { base: now, change: null });
+        return;
+      }
+      const words = [...j.bad.map((x) => x.words), ...(j.own ? [ownWords(base, now)] : [])];
+      if (j.expected && !j.own) {
+        const key = words.join('|');
+        if (!pcSaid.has(key)) log(`the files that say which nextlevel each project runs: ${words.join('; ')}. Your update or channel change said so (the note in keys/pc-away.json): nothing is held`);
+        pcSaid.add(key);
+        if (!base) writePcLook(k, { base: now, change: null });
+        return;
+      }
+      const all = [...new Set([...(pending?.words || []), ...words])].slice(0, 12);
+      const hold = !!pending?.hold || j.own;
+      if (pending && all.length === pending.words.length && hold === pending.hold && base) return;
+      writePcLook(k, { base: base || now, change: { at: pending?.at || now.at, hold, ...(pending?.sticky ? { sticky: true } : {}), words: all } });
+      if (!pending || (hold && !pending.hold)) told = { hold, words, hash: `${now.files['channels.json'].hash}:${now.files['versions.json'].hash}:${now.key}` };
+    });
+  } catch (err) {
+    log(`couldn't look at the files that say which nextlevel each project runs: ${err.message}`);
+    return;
+  }
+  if (!seenPc && !seenStrict) {
+    seenPc = true;
+    try {
+      writeJson(seenFile(ROOT, AGENTS_HOME), seenRecord(k));
+    } catch (err) {
+      log(`couldn't keep the hub's memory of its stores: ${err.message}`);
+    }
+  }
+  pcStampSeen = pcStamp();
+  if (!told) return;
+  log(`the files that say which nextlevel each project runs were changed outside nextlevel: ${told.words.join(' | ')}.${told.hold ? ' Dispatch waits for your Seen on the dashboard.' : ''} Nothing was put back`);
+  // One phone message per PC for a change that holds nothing (every project's hub sees the same files); a hold is said
+  // for its own project
+  // (the marker is a file anyone can put there beforehand, so it never silences a hold: that one is told once by its
+  // card in pc-look.json)
+  if (!told.hold) {
+    const mark = path.join(homeDir(), 'cache', 'pc-told', createHash('sha256').update(told.hash).digest('hex').slice(0, 32));
+    try {
+      fs.mkdirSync(path.dirname(mark), { recursive: true });
+      fs.writeFileSync(mark, `${clockIso()}\n`, { flag: 'wx' });
+    } catch {
+      return; // (another hub told the phone, or this one did before)
+    }
+  }
+  queueNotify(`${NAME}: which nextlevel a project runs was changed`, `${told.words.join('; ').slice(0, 600)}. Nothing was put back.${told.hold ? ' No task starts here until you press Seen on the dashboard (Home).' : ' Look at Home.'}`, 'high', 'warning');
+}
+const pcLookWaits = () => !!readPcLook().rec?.change?.hold;
+const pcChangeView = () => {
+  const c = readPcLook().rec?.change;
+  return c ? { at: c.at, hold: c.hold, changes: c.words } : null;
+};
+function pcChangeSeen(say = (m) => console.log(m)) {
+  const k = signingKey();
+  if (!k.key) throw new Error(k.problem || "nextlevel's signing key can't be had");
+  // (what the files say now is the base the next look compares with)
+  withFileLock(pcLookFile(), () => writePcLook(k, { base: pcLookNow(ROOT, { at: clockIso() }), change: null }));
+  say('Marked as seen. Nothing was put back: what the files say now is what nextlevel goes by.');
 }
 
 // ---------- signed requests (FR-017 part 2B, 2B-1b; docs/design/FR-017-part2B.md 3.2 and 5) ----------
@@ -5829,6 +5956,8 @@ async function pollJobsNow() {
   let paused = queued.some((j) => j.type === 'task') && dispatchWaits();
   // (while nextlevel's own files or the owner's git settings changed unseen, tasks wait for the owner's Seen: 3.4)
   const looked = queued.some((j) => j.type === 'task') && toolLookWaits();
+  // (and while a file nextlevel didn't sign moved this project to another channel or version: 2B-1b10)
+  const pcHeld = queued.some((j) => j.type === 'task') && pcLookWaits();
   // The one-click update's hold (src/updater.mjs holdFor): no task starts, and once its wait has ended no job at all, but
   // its own; what runs goes on. A job it holds says why, and the words go once the hold does.
   const hold = updateHold;
@@ -5845,6 +5974,11 @@ async function pollJobsNow() {
         continue;
       }
       if (job.type === 'task' && jobStatus(job.id)?.waitingFor === 'look') setStatus(job.id, { waiting: null, waitingFor: null });
+      if (job.type === 'task' && pcHeld) {
+        if (jobStatus(job.id)?.waitingFor !== 'pcfiles') setStatus(job.id, { waiting: PC_WAIT, waitingFor: 'pcfiles' });
+        continue;
+      }
+      if (job.type === 'task' && jobStatus(job.id)?.waitingFor === 'pcfiles') setStatus(job.id, { waiting: null, waitingFor: null });
       if (job.type === 'task' && (paused || !freeSlot())) continue; // (it waits for a slot, or for the files a worker needs)
       if (stopped()) {
         // tasks and verify commands wait to start (a verify command runs with the owner's access, FR-017: its status says
@@ -7916,6 +8050,7 @@ async function cmdRun(argv) {
       // a worker starts (lib/guard.mjs)
       guardTick();
       refreshConfig(); // a new team takes the next round and the next task
+      pcTick(); // (which nextlevel this project runs: a file nextlevel didn't sign is said, 2B-1b10)
       jobsTick(); // (job records are signed: those there at the first look are taken as they are, once)
       await pollJobs();
       await flushOutbox();
@@ -7938,7 +8073,7 @@ async function cmdRun(argv) {
       log(`hub error: ${err.message}`);
     }
     // (a task held for what it needs waits for a retry that moves it: nothing more happens by itself)
-    if (a['exit-when-idle'] && tick > 1 && !advisorReview.child && !busy.size && !cleaning.size && !cycle && !lockTest.child && !fixing && !scanBusy() && !watch.child && !pendingRequests(ROOT).length && !acceptBusy() && !versionLook && !pendingRuns(ROOT, DIR).length && !allJobs().some((j) => ACTIVE.has(j.state) && !(j.state === 'queued' && ['needs', 'look', 'key'].includes(j.waitingFor))) && !roundWaiting()) break;
+    if (a['exit-when-idle'] && tick > 1 && !advisorReview.child && !busy.size && !cleaning.size && !cycle && !lockTest.child && !fixing && !scanBusy() && !watch.child && !pendingRequests(ROOT).length && !acceptBusy() && !versionLook && !pendingRuns(ROOT, DIR).length && !allJobs().some((j) => ACTIVE.has(j.state) && !(j.state === 'queued' && ['needs', 'look', 'key', 'pcfiles'].includes(j.waitingFor))) && !roundWaiting()) break;
     await sleep(num(a['tick-ms'], 5000));
   }
   if (busy.size) {
@@ -9006,6 +9141,7 @@ function dashboardState() {
     blockAlert: blockAlertView(),
     slotEscape: slotEscapeView(),
     toolChange: toolChangeView(),
+    pcChange: pcChangeView(),
     untraced: untracedView(),
     active,
     queued: jobs.filter((j) => j.state === 'queued').map(pick),
@@ -9395,6 +9531,7 @@ function dashboardApi() {
     checkLockAgain, // Check again on the card of the orchestrator held by its lock test: the hub runs it again
     blockAlertSeen, // Seen, on the card of a round on Antigravity that ran commands clearing the push block
     slotEscapeSeen, // Seen, on the card of a worker that did something outside its slot
+    pcChangeSeen, // Seen, on the card that says which nextlevel a project runs was changed outside nextlevel
     toolChangeSeen, // Seen, on the card that says nextlevel's own code or the owner's git settings changed
     untracedSeen, // Seen, on the card of requests nextlevel didn't write (FR-017 part 2B, 2B-1b)
     askEstimate, // the Advisor panel's estimate of what a question sends

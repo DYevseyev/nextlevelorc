@@ -39,6 +39,11 @@ In this file and in the code, "the owner" is the person who runs nextlevel on th
   (`keys/pc-away.json`: `markPcAway`, `pcAwayStanding`), `repairPcFiles` (the installer's and the doctor's `pc.key`
   fix: the files shown, then signed as they are); the launcher has its own copy of the check and only warns
   (`pcWarning`); `test/pcfiles.test.mjs`, and through the installed command in `test/update.test.mjs`.
+  `src/lib/pclook.mjs` — the hub's look at those files at each tick (`pc-look.json` in the guard's folder, signed with
+  the project's key: its own channel and version, each file's state and number, the PC key's hash): a file nextlevel
+  didn't sign that moves this project holds dispatch until the owner's Seen on Home, one that fails otherwise is a
+  card without a hold, or a line in `hub.log` while the owner's note stands (pcTick, pcLookWaits, pcChangeSeen in
+  `hub.mjs`; `test/pclook.test.mjs`).
   `src/lib/home.mjs` — `~/.nextlevel` (or `NEXTLEVEL_HOME`) and `state.json`. `scripts/trial.mjs` — a trial install
   for a manual check (dev tooling).
 - `src/hub.mjs` — hub commands + loop (menu, doctor, dispatch/retry/verify/push/notify/wakeup/wait/status/

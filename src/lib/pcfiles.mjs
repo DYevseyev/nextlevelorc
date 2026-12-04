@@ -30,7 +30,7 @@ const pcName = (file) => `home:${path.basename(file)}`;
 const AWAY_NAME = 'home:keys/pc-away.json';
 const MARKER_NAME = 'home:keys/pc.json';
 // The key's record, signed with the key itself: its `away` (the last note's number taken away) can't be set back by hand
-const markerText = (key, { since, away = 0 }) => `${JSON.stringify(sign({ since, keyHash: keyHash(key), away }, { key, purpose: 'home', name: MARKER_NAME, by: 'owner', at: since }), null, 2)}\n`;
+const markerText = (key, { since, away = 0, repairs = 0 }) => `${JSON.stringify(sign({ since, keyHash: keyHash(key), away, ...(repairs ? { repairs } : {}) }, { key, purpose: 'home', name: MARKER_NAME, by: 'owner', at: since }), null, 2)}\n`;
 export const PC_FIX = 'Run the installer again, or in your own PowerShell window: nextlevel doctor --fix pc.key';
 const VERSION_NAME = /^(v(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})|[A-Za-z0-9][A-Za-z0-9._-]{0,59}@[0-9a-f]{7,12})$/;
 
@@ -59,8 +59,9 @@ export function namedVersions(versions = readRaw(pcFile('versions.json')), chann
   }
   return [...names].filter((n) => VERSION_NAME.test(n));
 }
-// The first of them that signs less than this version, or ''
-export const olderNamed = (names = namedVersions()) => names.find((n) => pcLevelOf(path.join(homeDir(), 'versions', n)) < PC_SIGNED) || '';
+// The first of them that signs less than this version, or ''. A name whose folder is gone runs nothing, so writes
+// nothing: a channel left on a pruned version doesn't keep the note standing
+export const olderNamed = (names = namedVersions()) => names.find((n) => fs.existsSync(path.join(homeDir(), 'versions', n)) && pcLevelOf(path.join(homeDir(), 'versions', n)) < PC_SIGNED) || '';
 
 // ---------- the key ----------
 // -> { key } | { missing } (none was ever made) | { problem } (words for the owner, with the fix). `create`: the owner's
@@ -127,6 +128,7 @@ function writeAway(key, { n, to, at = new Date().toISOString() }) {
   fs.writeFileSync(tmp, `${JSON.stringify(sign({ n, to: String(to).slice(0, 80) }, { key, purpose: 'home', name: AWAY_NAME, by: 'owner', at }), null, 2)}\n`, { flag: 'wx', mode: 0o600 });
   fs.renameSync(tmp, file);
 }
+const usedRepairs = (marker) => (Number.isSafeInteger(marker?.repairs) && marker.repairs >= 0 ? marker.repairs : 0);
 const usedAway = (marker) => (Number.isSafeInteger(marker?.away) && marker.away >= 0 ? marker.away : 0);
 // -> the note, when it stands: signed with the key, and its number above the last one taken away
 export function pcAwayStanding(k = pcKey()) {
@@ -151,11 +153,15 @@ export function markPcAway(to, dir, { at = new Date().toISOString() } = {}) {
 function tendAway(k) {
   const note = pcAwayStanding(k);
   if (!note || olderNamed()) return;
+  writeMarker(k.key, { since: k.marker.since, away: note.n, repairs: usedRepairs(k.marker) });
+  fs.rmSync(pcAwayFile(), { force: true });
+}
+
+function writeMarker(key, fields) {
   const mf = pcMarkerFile();
   const tmp = `${mf}.${randomBytes(6).toString('hex')}.tmp`;
-  fs.writeFileSync(tmp, markerText(k.key, { since: k.marker.since, away: note.n }), { flag: 'wx', mode: 0o600 });
+  fs.writeFileSync(tmp, markerText(key, fields), { flag: 'wx', mode: 0o600 });
   fs.renameSync(tmp, mf);
-  fs.rmSync(pcAwayFile(), { force: true });
 }
 
 // ---------- reading and writing ----------
@@ -186,6 +192,7 @@ export function updatePcFile(file, fn) {
   // (no key and none to be made here, an agent's session before the owner's first write: as before this step)
   if (!k.key) return updateJsonFile(file, (cur) => fn(cur), {});
   const name = pcName(file);
+  let took = false;
   const next = updateJsonFile(
     file,
     (cur) => {
@@ -194,12 +201,16 @@ export function updatePcFile(file, fn) {
       if (there && !v.ok && !pcAwayStanding(k)) {
         throw new PcFileProblem(`${file} wasn't written by nextlevel (${v.why}), so nextlevel doesn't build on it or sign it: nothing was changed. Look at what it says; then, to take it as it is: ${PC_FIX}`);
       }
+      took = there && !v.ok; // (under the owner's note: an older nextlevel's file, signed from 1 again)
       const { sig, ...body } = isObj(cur) ? cur : {};
       const { sig: _, ...out } = fn(body) || {};
       return sign(out, { key: k.key, purpose: 'home', name, by: 'owner', seq: (v.ok && Number.isSafeInteger(v.seq) ? v.seq : 0) + 1 });
     },
     {},
   );
+  // (its number starts at 1 again, below what a hub saw before the older nextlevel wrote: counted in the key's record
+  // like a repair, so the hub's look takes it as the owner's and not as an older copy put back)
+  if (took) writeMarker(k.key, { since: k.marker.since, away: usedAway(k.marker), repairs: usedRepairs(k.marker) + 1 });
   tendAway(pcKey());
   return next;
 }
@@ -224,6 +235,12 @@ export function repairPcFiles({ at = new Date().toISOString() } = {}) {
     made = 'new';
   }
   const signed = signAsTheyAre(k.key, at);
+  // (a repair signs a file with the number 1: the key's record counts the repairs, so a hub that saw a higher number
+  // takes the repaired file as the owner's, never as an older copy put back)
+  if (made === 'kept' && signed.length) {
+    writeMarker(k.key, { since: k.marker.since, away: usedAway(k.marker), repairs: usedRepairs(k.marker) + 1 });
+    k = pcKey();
+  }
   const older = olderNamed();
   if (older && !pcAwayStanding(k)) writeAway(k.key, { n: usedAway(k.marker) + 1, to: older, at });
   return { key: made, signed };

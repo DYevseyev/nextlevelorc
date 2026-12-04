@@ -2313,4 +2313,18 @@ One entry each: date, decision, why, alternatives.
   never "no key yet": the record was deleted, or nextlevel was stopped mid-way, and only the owner's repair takes the
   files as they are (review: with the first rule alone, deleting the record made the next write sign a hand-written
   line). The record is signed with the key, so the used note's number in it can't be set back by hand.
+- 2026-12-04 — **The hub's look at the PC's files compares with its own signed memory, and holds only its own
+  project** (2B-1b10, second part). What counts as this project's move (its channel, the version that gives) is read
+  from `pc-look.json` in the guard's folder, signed with the project's key, never from the file in doubt; a flag in
+  `seen.json` says the look has started, so a deleted memory is a card, not a fresh start. A good signature with a
+  different line is the owner's change and the new baseline. A failing file that moves this project always holds its
+  tasks, note or no note: under the note an older nextlevel may write the files, but it has no reason to move this
+  project. Another project's line never holds here (that project's hub holds it). The owner's repair signs a file
+  with the number 1, so the key's record counts repairs and the look takes a lower number after a repair as the
+  owner's; the record's `away` and `repairs` are in the memory too, so the first record put back (which would revive
+  a used note) is said. A card that holds nothing phones once per PC (a marker in `cache/pc-told/`), since every
+  project's hub sees the same files; a hold never asks the marker, which anyone could put there beforehand. A signed
+  write over an older nextlevel's unsigned file (under the note) counts in the record like a repair, since its number
+  starts at 1 again. A hold stays while this project still runs something else than the memory says, even once a
+  later write signed the file (review). A new PC key is said once, until Seen. A named version whose folder is gone no longer keeps the note standing.
 

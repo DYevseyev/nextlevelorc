@@ -267,6 +267,18 @@ export function ownerNeeds(b, checks = {}) {
       more: { label: 'See it on Build', page: 'build' },
     });
   }
+  // versions.json or channels.json (which nextlevel each project runs) changed outside nextlevel (2B-1b10): with a hold
+  // when the change moves this project
+  if (b.pcChange) {
+    const c = b.pcChange;
+    needs.push({
+      kind: 'pcfiles',
+      level: c.hold ? 'error' : 'warn',
+      text: `The files that say which nextlevel each project runs were changed outside nextlevel: ${c.changes.join('; ')}.`,
+      why: `${c.hold ? 'That moves this project to another nextlevel at its next start, and an older one has none of the newer checks. No task starts here until you press Seen. ' : ''}Nothing was put back. If you didn't do this, look at the files first. To take them as they are, in your own PowerShell window: nextlevel doctor --fix pc.key. Then nextlevel channel, in a project's folder, sets what that project runs.`,
+      action: { label: 'Seen', post: '/api/pcfiles', body: {} },
+    });
+  }
   // Requests nextlevel didn't write (a job in the queue, a phone message, a wake-up, a press), set aside unacted on, or a
   // signing key it can't have (FR-017 part 2B, 2B-1b)
   if (b.untraced?.keyProblem) {

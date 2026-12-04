@@ -21,9 +21,9 @@ field report that blocks someone comes first. `docs/HISTORY.md` has what is done
   hub stops by) too; since 2B-1b9 a request to stop the hub or the dashboard, or to show the dashboard's page again,
   is signed and names the process it is for. Since 2B-1b10 `versions.json` and `channels.json` (which nextlevel
   each project runs) are signed with a key for the PC: no command builds on one written by hand, the launcher warns,
-  and the doctor's `pc.key` or the installer takes it as it is after showing it. Next: the hub's report of a change
-  to them (a Home card, and a hold when it is this project's own line), scan and tester requests, then the launcher
-  refusing, one release later.
+  and the doctor's `pc.key` or the installer takes it as it is after showing it; the hub looks at them at each tick,
+  and a change nextlevel didn't sign is a Home card with Seen, with tasks held when it is this project's own line.
+  Next: scan and tester requests, then the launcher refusing, one release later.
 - **The agents as another Windows user** (FR-017 part 2B: a separate account, a container or WSL). Every agent runs as
   your own user today, so an engine without its own permission checks can read and write anything you can
   (`docs/KNOWN_ISSUES.md`, "What an agent running as the owner can still do"). This turns what stays open into walls.
