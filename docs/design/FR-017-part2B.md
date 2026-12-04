@@ -363,10 +363,17 @@ The launcher's refusal is a later step (DECISIONS).
   kept as used in `keys/pc.json`.
 - The repair, in the owner's window only: the installer and `nextlevel doctor --fix pc.key` show what the files say
   and sign them as they are, with a new key when the old one is gone.
+- The hub's look (second part; `src/lib/pclook.mjs`, pcTick in `hub.mjs`), at each tick when one of the files, the
+  key, its record or the note changed: compared with `pc-look.json` in the guard's folder (signed with the project's
+  key; its start flagged in `seen.json`). Both files good: the new baseline, a line in `hub.log` when this project
+  moved. A failing file, a file gone, an older signed copy, the key or its record gone or put back: a Home card
+  (`pcfiles`) with Seen and a phone message, with dispatch held (`waitingFor: 'pcfiles'`) when this project's channel
+  or version differs from the memory's; a failing file under the note that moves nothing here is a line in `hub.log`.
+  Seen takes what is there as the baseline; the owner's repair takes a card away by itself; the card for a deleted
+  memory goes only with Seen.
 - The launcher has its own copy of the check (`verified`, `pcWarning` in `src/launch.mjs`; `test/pcfiles.test.mjs`
   holds it to `src/lib/sign.mjs`) and prints one line on stderr; it never stops for it.
-Next: the hub's report (its signed memory of the files' numbers and of its own project's line: a card, and a hold when
-that line changes in a failing file); `update/hold.json`; scan and tester requests; then the launcher refuses.
+Next: `update/hold.json`; scan and tester requests; then the launcher refuses.
 
 ### 3.3 The owner's own commands and the orchestrator's
 

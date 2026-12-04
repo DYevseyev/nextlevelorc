@@ -1158,12 +1158,18 @@ file without a good one is set aside (`.nextlevel/untraced/`) or ignored, with a
   signature made with a key for the PC (`keys/pc.key` in the nextlevel folder) since 2B-1b10. A line written there by
   hand (a project pinned to a release from before these checks, which would turn them all off for it) makes the file
   fail: no nextlevel command builds on it or signs it, the `nextlevel` command prints a warning, and the doctor's
-  `pc.key` fails. The launcher does not refuse yet, and the hub does not yet put it on Home: both come next, the
-  launcher's refusal one release later. Limits: while a project still runs a nextlevel from before this step (the
+  `pc.key` fails. The hub looks at both files at each tick: a file nextlevel didn't sign that moves the hub's own
+  project to another channel or version is a card on Home with one phone message and holds its tasks until your Seen;
+  one that fails otherwise is a card without a hold; an older signed copy put back, a file gone, and the key or its
+  record gone are said the same way. Nothing is put back by itself. The launcher does not refuse yet: that comes one
+  release later. Limits: the hub's report needs a running hub of this version (a project whose hub is stopped is only
+  warned by the launcher, and a project already moved to an older nextlevel starts a hub that doesn't look); the hold
+  is on tasks, not on a round or a check already running; the phone message for a card that holds nothing can be
+  silenced by a marker file put in `cache/pc-told/` beforehand (the card still shows); while a project still runs a nextlevel from before this step (the
   release channel on an older release, an older pin), that version writes the files unsigned, and the owner's signed
   note (`keys/pc-away.json`, left by your update or channel change) makes that expected for the whole PC; for as long
   as it stands, a line written by hand isn't told from that version's, and a signing writer signs what it finds. The
-  launcher has no memory, so a signed older copy of both files put back passes. An agent running as you can read the
+  launcher has no memory, so a signed older copy of both files put back passes it (the hub's look says it). An agent running as you can read the
   key (as for the project's key, above). Since 2B-1b9 the stop requests (`hub-stop.json`, `ui-stop.json`) and `ui-open.json` are
   signed too: each names the process it is for (its pid and start time) and is taken once, one written by hand is set
   aside on the card, and a signed copy put back for another process is dropped with a line in `hub.log`. Two limits:
